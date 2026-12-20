@@ -79,11 +79,30 @@ jobs:
           Compress-Archive -Path dist\BulkCrapUninstaller-win-x64\* -DestinationPath dist\BulkCrapUninstaller-win-x64.zip -Force
           Get-Item dist\BulkCrapUninstaller-win-x64\BulkCrapUninstaller.exe, dist\BulkCrapUninstaller-win-x64\bcu-cli.exe, dist\BulkCrapUninstaller-win-x64.zip | Format-Table Name, Length
 
-      - name: Upload portable WinUI 3 + Rust folder artifact
+      - name: Build Windows Setup Installer EXE (Inno Setup 6)
+        shell: pwsh
+        run: |
+          $iscc = Get-Command iscc.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
+          if (-not $iscc) {
+            $defaultIscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+            if (Test-Path $defaultIscc) {
+              $iscc = $defaultIscc
+            } else {
+              choco install innosetup -y --no-progress
+              $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+            }
+          }
+          & $iscc "/DInputDir=..\dist\BulkCrapUninstaller-win-x64" "/DOutputDir=..\dist\installer" installer\BcuSetup.iss
+          if (-not (Test-Path "dist\installer\BulkCrapUninstaller-Setup-x64.exe")) {
+            throw "Missing BulkCrapUninstaller-Setup-x64.exe!"
+          }
+          Get-Item dist\installer\BulkCrapUninstaller-Setup-x64.exe | Format-Table Name, Length
+
+      - name: Upload Windows Setup Installer EXE artifact
         uses: actions/upload-artifact@v4
         with:
-          name: BulkCrapUninstaller-win-x64-portable
-          path: dist\BulkCrapUninstaller-win-x64
+          name: BulkCrapUninstaller-Setup-x64-exe
+          path: dist\installer\BulkCrapUninstaller-Setup-x64.exe
           retention-days: 30
 
       - name: Upload portable ZIP artifact
@@ -91,6 +110,13 @@ jobs:
         with:
           name: BulkCrapUninstaller-win-x64-zip
           path: dist\BulkCrapUninstaller-win-x64.zip
+          retention-days: 30
+
+      - name: Upload portable WinUI 3 + Rust folder artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BulkCrapUninstaller-win-x64-portable
+          path: dist\BulkCrapUninstaller-win-x64
           retention-days: 30
 
       - name: Upload standalone Rust CLI EXE

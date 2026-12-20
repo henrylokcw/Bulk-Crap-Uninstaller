@@ -25,6 +25,7 @@ A modern fork of [Bulk Crap Uninstaller](https://github.com/BCUninstaller/Bulk-C
 
 Every push triggers the **Build Windows EXE (Rust + WinUI 3)** GitHub Actions workflow on `windows-latest`, producing downloadable artifacts:
 
+- `BulkCrapUninstaller-Setup-x64-exe`: Single-file **Windows Setup Installer** (`BulkCrapUninstaller-Setup-x64.exe`, built with Inno Setup 6) that installs Bulk Crap Uninstaller with Start Menu / optional Desktop shortcuts and an uninstaller entry.
 - `BulkCrapUninstaller-win-x64-zip`: Self-contained portable ZIP containing `BulkCrapUninstaller.exe`, `bcu_core.dll`, and `bcu-cli.exe` (no separate .NET or Windows App SDK installation required).
 - `BulkCrapUninstaller-win-x64-portable`: Uncompressed portable folder.
 - `bcu-cli-win-x64-exe`: Standalone pure-Rust CLI executable.
