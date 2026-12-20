@@ -1,23 +1,51 @@
-name: Build Windows EXE (Rust + WinUI 3)
+name: Build & Release Windows EXE (Rust + WinUI 3)
 
 on:
   push:
     branches:
       - '**'
+    tags:
+      - 'v*'
   pull_request:
   workflow_dispatch:
+    inputs:
+      create_release:
+        description: 'Create or update GitHub Release for current Cargo.toml version'
+        required: false
+        type: boolean
+        default: true
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-windows:
-    name: Build Rust Core & WinUI 3 App (win-x64)
+    name: Build Rust Core, WinUI 3 App & Installer (win-x64)
     runs-on: windows-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Determine release version
+        id: version
+        shell: pwsh
+        run: |
+          if ("${{ github.ref_type }}" -eq "tag" -and "${{ github.ref_name }}" -like "v*") {
+            $tag = "${{ github.ref_name }}"
+            $ver = $tag.TrimStart("v")
+          } else {
+            $cargo = Get-Content Cargo.toml -Raw
+            if ($cargo -match 'version\s*=\s*"([^"]+)"') {
+              $ver = $Matches[1]
+            } else {
+              $ver = "0.1.0"
+            }
+            $tag = "v$ver"
+          }
+          echo "version=$ver" >> $env:GITHUB_OUTPUT
+          echo "tag=$tag" >> $env:GITHUB_OUTPUT
+          Write-Host "Resolved version=$ver tag=$tag"
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -45,43 +73,78 @@ jobs:
           if (-not (Test-Path "target\release\bcu-cli.exe")) { throw "Missing bcu-cli.exe" }
           Get-Item target\release\bcu_core.dll, target\release\bcu-cli.exe | Format-Table Name, Length
 
-      - name: Publish WinUI 3 desktop application (win-x64 self-contained)
+      - name: Publish WinUI 3 desktop application (win-x64 fully self-contained)
         shell: pwsh
         run: |
           dotnet publish ui\BulkCrapUninstaller.WinUI\BulkCrapUninstaller.WinUI.csproj `
             -c Release `
             -r win-x64 `
+            --self-contained true `
             -p:Platform=x64 `
             -p:SelfContained=true `
             -p:WindowsPackageType=None `
             -p:WindowsAppSDKSelfContained=true `
+            -p:Version=${{ steps.version.outputs.version }} `
             -o dist\BulkCrapUninstaller-win-x64
 
-      - name: Stage portable bundle and verify EXE
+      - name: Bundle VC++ runtime, verify self-contained .NET & stage portable ZIP
         shell: pwsh
         run: |
-          Copy-Item target\release\bcu_core.dll dist\BulkCrapUninstaller-win-x64\ -Force
-          Copy-Item target\release\bcu-cli.exe dist\BulkCrapUninstaller-win-x64\ -Force
-          Copy-Item Licence.txt dist\BulkCrapUninstaller-win-x64\ -Force
-          Copy-Item NOTICE dist\BulkCrapUninstaller-win-x64\ -Force
+          $outDir = "dist\BulkCrapUninstaller-win-x64"
+          $ver = "${{ steps.version.outputs.version }}"
 
-          if (-not (Test-Path "dist\BulkCrapUninstaller-win-x64\BulkCrapUninstaller.exe")) {
-            throw "Missing BulkCrapUninstaller.exe in publish output!"
+          Copy-Item target\release\bcu_core.dll $outDir\ -Force
+          Copy-Item target\release\bcu-cli.exe $outDir\ -Force
+          Copy-Item Licence.txt $outDir\ -Force
+          Copy-Item NOTICE $outDir\ -Force
+
+          # Bundle Visual C++ runtime DLLs so fresh Windows installs need zero external redistributables
+          foreach ($dll in @("vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll")) {
+            $src = Join-Path $env:SystemRoot "System32\$dll"
+            if ((Test-Path $src) -and -not (Test-Path (Join-Path $outDir $dll))) {
+              Copy-Item $src $outDir\ -Force
+            }
           }
-          if (-not (Test-Path "dist\BulkCrapUninstaller-win-x64\bcu_core.dll")) {
-            throw "Missing bcu_core.dll in publish output!"
+
+          # Verify fully self-contained .NET 8 + Windows App SDK output (no external .NET prompt!)
+          foreach ($req in @("BulkCrapUninstaller.exe", "bcu_core.dll", "coreclr.dll", "hostfxr.dll", "hostpolicy.dll", "Microsoft.WindowsAppRuntime.dll")) {
+            if (-not (Test-Path (Join-Path $outDir $req))) {
+              throw "Missing required self-contained runtime file: $req"
+            }
           }
+
+          $rcPath = Join-Path $outDir "BulkCrapUninstaller.runtimeconfig.json"
+          $rcText = Get-Content $rcPath -Raw
+          Write-Host "=== BulkCrapUninstaller.runtimeconfig.json ==="
+          Write-Host $rcText
+          if ($rcText -notmatch '"includedFrameworks"') {
+            throw "runtimeconfig.json is NOT self-contained (missing includedFrameworks)!"
+          }
+
+          # Add portable usage note
+          @(
+            "Bulk Crap Uninstaller v$ver (Portable x64)"
+            "=========================================="
+            "IMPORTANT: Extract ALL files from this ZIP into a folder before running BulkCrapUninstaller.exe."
+            "Do NOT double-click BulkCrapUninstaller.exe directly from inside the ZIP preview, or Windows"
+            "will not see the bundled .NET 8 and Windows App SDK DLLs (hostfxr.dll / coreclr.dll)."
+            ""
+            "For an easy one-click install, download BulkCrapUninstaller-v$ver-Setup-x64.exe from Releases."
+          ) | Set-Content (Join-Path $outDir "README-PORTABLE.txt") -Encoding UTF8
 
           # Smoke-test the pure-Rust CLI binary on Windows runner
-          .\dist\BulkCrapUninstaller-win-x64\bcu-cli.exe --help
-          .\dist\BulkCrapUninstaller-win-x64\bcu-cli.exe list | Select-Object -First 20
+          & (Join-Path $outDir "bcu-cli.exe") --help
+          & (Join-Path $outDir "bcu-cli.exe") list | Select-Object -First 15
 
-          Compress-Archive -Path dist\BulkCrapUninstaller-win-x64\* -DestinationPath dist\BulkCrapUninstaller-win-x64.zip -Force
-          Get-Item dist\BulkCrapUninstaller-win-x64\BulkCrapUninstaller.exe, dist\BulkCrapUninstaller-win-x64\bcu-cli.exe, dist\BulkCrapUninstaller-win-x64.zip | Format-Table Name, Length
+          $zipPath = "dist\BulkCrapUninstaller-v$ver-win-x64-portable.zip"
+          Compress-Archive -Path "$outDir\*" -DestinationPath $zipPath -Force
+          Copy-Item target\release\bcu-cli.exe "dist\bcu-cli-v$ver-win-x64.exe" -Force
+          Get-Item (Join-Path $outDir "BulkCrapUninstaller.exe"), $zipPath, "dist\bcu-cli-v$ver-win-x64.exe" | Format-Table Name, Length
 
       - name: Build Windows Setup Installer EXE (Inno Setup 6)
         shell: pwsh
         run: |
+          $ver = "${{ steps.version.outputs.version }}"
           $iscc = Get-Command iscc.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
           if (-not $iscc) {
             $defaultIscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
@@ -92,36 +155,78 @@ jobs:
               $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
             }
           }
-          & $iscc "/DInputDir=..\dist\BulkCrapUninstaller-win-x64" "/DOutputDir=..\dist\installer" installer\BcuSetup.iss
-          if (-not (Test-Path "dist\installer\BulkCrapUninstaller-Setup-x64.exe")) {
-            throw "Missing BulkCrapUninstaller-Setup-x64.exe!"
+          & $iscc "/DInputDir=..\dist\BulkCrapUninstaller-win-x64" "/DOutputDir=..\dist\installer" "/DMyAppVersion=$ver" installer\BcuSetup.iss
+          $setupExe = "dist\installer\BulkCrapUninstaller-v$ver-Setup-x64.exe"
+          if (-not (Test-Path $setupExe)) {
+            throw "Missing $setupExe!"
           }
-          Get-Item dist\installer\BulkCrapUninstaller-Setup-x64.exe | Format-Table Name, Length
+          Get-Item $setupExe | Format-Table Name, Length
 
       - name: Upload Windows Setup Installer EXE artifact
         uses: actions/upload-artifact@v4
         with:
-          name: BulkCrapUninstaller-Setup-x64-exe
-          path: dist\installer\BulkCrapUninstaller-Setup-x64.exe
+          name: BulkCrapUninstaller-v${{ steps.version.outputs.version }}-Setup-x64-exe
+          path: dist\installer\BulkCrapUninstaller-v${{ steps.version.outputs.version }}-Setup-x64.exe
           retention-days: 30
 
       - name: Upload portable ZIP artifact
         uses: actions/upload-artifact@v4
         with:
-          name: BulkCrapUninstaller-win-x64-zip
-          path: dist\BulkCrapUninstaller-win-x64.zip
-          retention-days: 30
-
-      - name: Upload portable WinUI 3 + Rust folder artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: BulkCrapUninstaller-win-x64-portable
-          path: dist\BulkCrapUninstaller-win-x64
+          name: BulkCrapUninstaller-v${{ steps.version.outputs.version }}-win-x64-portable-zip
+          path: dist\BulkCrapUninstaller-v${{ steps.version.outputs.version }}-win-x64-portable.zip
           retention-days: 30
 
       - name: Upload standalone Rust CLI EXE
         uses: actions/upload-artifact@v4
         with:
-          name: bcu-cli-win-x64-exe
-          path: target\release\bcu-cli.exe
+          name: bcu-cli-v${{ steps.version.outputs.version }}-win-x64-exe
+          path: dist\bcu-cli-v${{ steps.version.outputs.version }}-win-x64.exe
           retention-days: 30
+
+      - name: Publish GitHub Release for version
+        if: >-
+          github.event_name != 'pull_request' &&
+          (startsWith(github.ref, 'refs/tags/v') ||
+           github.ref == 'refs/heads/master' ||
+           (github.event_name == 'workflow_dispatch' && inputs.create_release))
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ver = "${{ steps.version.outputs.version }}"
+          $tag = "${{ steps.version.outputs.tag }}"
+          $setupExe = "dist\installer\BulkCrapUninstaller-v$ver-Setup-x64.exe"
+          $zipPath = "dist\BulkCrapUninstaller-v$ver-win-x64-portable.zip"
+          $cliExe = "dist\bcu-cli-v$ver-win-x64.exe"
+
+          $notesFile = "dist\release-notes.md"
+          @(
+            "## Bulk Crap Uninstaller $tag (Rust Core + WinUI 3)"
+            ""
+            "Self-contained Windows 10/11 (x64) release — **no separate .NET Runtime or Windows App SDK installation required**."
+            ""
+            "### Downloads"
+            "- **Windows Setup Installer (Recommended)**: ``BulkCrapUninstaller-v$ver-Setup-x64.exe`` — one-click installer with Start Menu & optional Desktop shortcut."
+            "- **Portable ZIP**: ``BulkCrapUninstaller-v$ver-win-x64-portable.zip`` — extract the entire ZIP to a folder before running ``BulkCrapUninstaller.exe``."
+            "- **Standalone Rust CLI**: ``bcu-cli-v$ver-win-x64.exe`` — pure Rust command-line tool."
+            ""
+            "### Highlights"
+            "- Rust uninstaller & discovery engine (Registry, Microsoft Store, Steam, Scoop, Chocolatey, Windows Features, Windows Updates, Orphaned Program Files)."
+            "- Sift4 confidence-scored leftover detection (Filesystem, Registry/VirtualStore/AppCompat/UserAssist/Firewall, Shortcuts, Startup, Program Files Orphans) and safe Recycle Bin / ``.reg`` backup deletion."
+            "- Native Windows 11 WinUI 3 UI with **Follow System**, **Light**, and **Dark** theme settings."
+          ) | Set-Content $notesFile -Encoding UTF8
+
+          $exists = $false
+          gh release view $tag 2>$null
+          if ($LASTEXITCODE -eq 0) { $exists = $true }
+
+          if ($exists) {
+            Write-Host "Release $tag already exists — uploading updated assets with --clobber..."
+            gh release upload $tag $setupExe $zipPath $cliExe --clobber
+          } else {
+            Write-Host "Creating GitHub Release $tag..."
+            gh release create $tag $setupExe $zipPath $cliExe `
+              --title "Bulk Crap Uninstaller $tag (Rust + WinUI 3)" `
+              --notes-file $notesFile `
+              --target "${{ github.sha }}"
+          }

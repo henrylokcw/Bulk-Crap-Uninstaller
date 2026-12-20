@@ -40,7 +40,7 @@ SetupIconFile=assets\logo.ico
 
 LicenseFile=..\Licence.txt
 OutputDir={#OutputDir}
-OutputBaseFilename={#MyAppShortName}-Setup-x64
+OutputBaseFilename={#MyAppShortName}-v{#MyAppVersion}-Setup-x64
 
 Compression=lzma2/max
 SolidCompression=yes
