@@ -61,6 +61,15 @@ public static class RustCoreBridge
     [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
     private static extern IntPtr bcu_export_apps(IntPtr reqJson);
 
+    [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+    private static extern IntPtr bcu_find_locking_processes(IntPtr reqJson);
+
+    [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+    private static extern IntPtr bcu_terminate_processes(IntPtr reqJson);
+
+    [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+    private static extern IntPtr bcu_get_self_uninstall_info();
+
     private static T InvokeNoArg<T>(Func<IntPtr> nativeCall)
     {
         var ptr = nativeCall();
@@ -130,4 +139,7 @@ public static class RustCoreBridge
     public static List<StartupItem> ListStartupItems() => InvokeNoArg<List<StartupItem>>(bcu_list_startup_items);
     public static string DeleteStartupItem(StartupItem item) => InvokeJson<StartupItem, string>(bcu_delete_startup_item, item);
     public static string ExportApps(ExportAppsRequest req) => InvokeJson<ExportAppsRequest, string>(bcu_export_apps, req);
+    public static List<LockingProcessInfo> FindLockingProcesses(CheckLocksRequest req) => InvokeJson<CheckLocksRequest, List<LockingProcessInfo>>(bcu_find_locking_processes, req);
+    public static List<TerminateProcessResult> TerminateProcesses(TerminateProcessesRequest req) => InvokeJson<TerminateProcessesRequest, List<TerminateProcessResult>>(bcu_terminate_processes, req);
+    public static SelfUninstallInfo GetSelfUninstallInfo() => InvokeNoArg<SelfUninstallInfo>(bcu_get_self_uninstall_info);
 }

@@ -10,6 +10,7 @@ pub mod discovery;
 pub mod export;
 pub mod junk;
 pub mod lnk;
+pub mod locks;
 pub mod model;
 pub mod platform;
 pub mod safety;

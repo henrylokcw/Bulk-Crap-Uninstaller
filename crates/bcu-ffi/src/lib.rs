@@ -8,8 +8,8 @@ use std::os::raw::c_char;
 use std::panic::catch_unwind;
 
 use bcu_core::model::{
-    AppEntry, AppSettings, DeleteLeftoversRequest, ExportAppsRequest, ScanLeftoversRequest,
-    StartupItem, UninstallRequest,
+    AppEntry, AppSettings, CheckLocksRequest, DeleteLeftoversRequest, ExportAppsRequest,
+    ScanLeftoversRequest, StartupItem, TerminateProcessesRequest, UninstallRequest,
 };
 use serde::Serialize;
 
@@ -285,6 +285,41 @@ pub unsafe extern "C" fn bcu_export_apps(req_json: *const c_char) -> *mut c_char
             Err(e) => err_json(e),
         }
     })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn bcu_find_locking_processes(req_json: *const c_char) -> *mut c_char {
+    run_guarded(|| {
+        let raw = match read_c_str(req_json) {
+            Ok(s) => s,
+            Err(e) => return err_json(e),
+        };
+        let req: CheckLocksRequest = match serde_json::from_str(&raw) {
+            Ok(v) => v,
+            Err(e) => return err_json(format!("Invalid check locks request JSON: {e}")),
+        };
+        ok_json(bcu_core::locks::find_locking_processes_for_paths(&req.paths))
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn bcu_terminate_processes(req_json: *const c_char) -> *mut c_char {
+    run_guarded(|| {
+        let raw = match read_c_str(req_json) {
+            Ok(s) => s,
+            Err(e) => return err_json(e),
+        };
+        let req: TerminateProcessesRequest = match serde_json::from_str(&raw) {
+            Ok(v) => v,
+            Err(e) => return err_json(format!("Invalid terminate processes request JSON: {e}")),
+        };
+        ok_json(bcu_core::locks::terminate_processes(&req.pids))
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn bcu_get_self_uninstall_info() -> *mut c_char {
+    run_guarded(|| ok_json(bcu_core::locks::get_self_uninstall_info()))
 }
 
 #[cfg(test)]

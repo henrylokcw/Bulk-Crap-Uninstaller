@@ -26,6 +26,12 @@
             </StackPanel>
 
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <Button x:Name="CheckLocksBtn" Click="CheckFileLocks_Click">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <FontIcon Glyph="&#xE72E;" FontSize="14" />
+                        <TextBlock Text="Check File Locks" />
+                    </StackPanel>
+                </Button>
                 <Button x:Name="ScanOrphansBtn" Click="ScanProgramFilesOrphans_Click">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <FontIcon Glyph="&#xE8B7;" FontSize="14" />

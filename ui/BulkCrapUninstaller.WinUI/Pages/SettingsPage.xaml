@@ -165,7 +165,51 @@
                 </StackPanel>
             </Border>
 
-            <!-- System & About Card -->
+            <!-- Updates (GitHub Releases) Card -->
+            <Border
+                CornerRadius="8"
+                Padding="20"
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1">
+                <StackPanel Spacing="12">
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <FontIcon Glyph="&#xE895;" FontSize="18" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                        <TextBlock Text="Updates" Style="{ThemeResource SubtitleTextBlockStyle}" />
+                    </StackPanel>
+                    <TextBlock Text="Check GitHub Releases for newer versions of Bulk Crap Uninstaller and download the latest Windows Setup installer directly." TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+
+                    <InfoBar
+                        x:Name="UpdateInfoBar"
+                        IsOpen="False"
+                        IsClosable="True" />
+
+                    <ProgressBar
+                        x:Name="UpdateDownloadProgress"
+                        Visibility="Collapsed"
+                        Minimum="0"
+                        Maximum="100"
+                        Value="0" />
+
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <Button x:Name="CheckUpdatesButton" Style="{ThemeResource AccentButtonStyle}" Click="CheckUpdatesButton_Click">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <FontIcon Glyph="&#xE72C;" FontSize="14" />
+                                <TextBlock Text="Check for Updates" />
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="InstallUpdateButton" Visibility="Collapsed" Click="InstallUpdateButton_Click">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <FontIcon Glyph="&#xE896;" FontSize="14" />
+                                <TextBlock x:Name="InstallUpdateButtonText" Text="Download &amp; Install Update" />
+                            </StackPanel>
+                        </Button>
+                        <Button Content="Open GitHub Releases" Click="OpenReleasesButton_Click" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- System, Maintenance & About Card -->
             <Border
                 CornerRadius="8"
                 Padding="20"
@@ -175,13 +219,19 @@
                 <StackPanel Spacing="10">
                     <StackPanel Orientation="Horizontal" Spacing="10">
                         <FontIcon Glyph="&#xE946;" FontSize="18" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
-                        <TextBlock Text="About &amp; Diagnostics" Style="{ThemeResource SubtitleTextBlockStyle}" />
+                        <TextBlock Text="About &amp; Maintenance" Style="{ThemeResource SubtitleTextBlockStyle}" />
                     </StackPanel>
                     <TextBlock x:Name="AboutEngineText" Text="Bulk Crap Uninstaller (Rust + WinUI 3 Fork)" FontWeight="SemiBold" />
                     <TextBlock x:Name="SettingsPathText" Foreground="{ThemeResource TextFillColorSecondaryBrush}" IsTextSelectionEnabled="True" TextWrapping="Wrap" />
-                    <StackPanel Orientation="Horizontal" Spacing="12" Margin="0,4,0,0">
+                    <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,4,0,0">
                         <Button x:Name="ElevateButton" Content="Restart as Administrator" Click="ElevateButton_Click" />
                         <Button Content="Reset Settings to Defaults" Click="ResetDefaults_Click" />
+                        <Button x:Name="UninstallSelfButton" Click="UninstallSelfButton_Click">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <FontIcon Glyph="&#xE74D;" FontSize="14" Foreground="{ThemeResource SystemFillColorCriticalBrush}" />
+                                <TextBlock Text="Uninstall Bulk Crap Uninstaller" Foreground="{ThemeResource SystemFillColorCriticalBrush}" />
+                            </StackPanel>
+                        </Button>
                     </StackPanel>
                 </StackPanel>
             </Border>

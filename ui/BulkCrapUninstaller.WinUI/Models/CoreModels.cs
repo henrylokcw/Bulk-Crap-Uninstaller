@@ -449,6 +449,42 @@ public sealed class DeleteLeftoversRequest
     [JsonPropertyName("simulate")] public bool Simulate { get; set; } = false;
 }
 
+public sealed class LockingProcessInfo
+{
+    [JsonPropertyName("pid")] public uint Pid { get; set; }
+    [JsonPropertyName("app_name")] public string AppName { get; set; } = string.Empty;
+    [JsonPropertyName("service_name")] public string ServiceName { get; set; } = string.Empty;
+    [JsonPropertyName("executable_path")] public string ExecutablePath { get; set; } = string.Empty;
+    [JsonPropertyName("app_type")] public string AppType { get; set; } = string.Empty;
+    [JsonPropertyName("is_critical")] public bool IsCritical { get; set; }
+    [JsonPropertyName("locked_paths")] public List<string> LockedPaths { get; set; } = new();
+}
+
+public sealed class CheckLocksRequest
+{
+    [JsonPropertyName("paths")] public List<string> Paths { get; set; } = new();
+}
+
+public sealed class TerminateProcessesRequest
+{
+    [JsonPropertyName("pids")] public List<uint> Pids { get; set; } = new();
+}
+
+public sealed class TerminateProcessResult
+{
+    [JsonPropertyName("pid")] public uint Pid { get; set; }
+    [JsonPropertyName("succeeded")] public bool Succeeded { get; set; }
+    [JsonPropertyName("message")] public string Message { get; set; } = string.Empty;
+}
+
+public sealed class SelfUninstallInfo
+{
+    [JsonPropertyName("is_installed")] public bool IsInstalled { get; set; }
+    [JsonPropertyName("uninstaller_path")] public string? UninstallerPath { get; set; }
+    [JsonPropertyName("install_dir")] public string InstallDir { get; set; } = string.Empty;
+    [JsonPropertyName("settings_dir")] public string SettingsDir { get; set; } = string.Empty;
+}
+
 public sealed class DeleteItemResult
 {
     [JsonPropertyName("item_id")] public string ItemId { get; set; } = string.Empty;
@@ -457,6 +493,7 @@ public sealed class DeleteItemResult
     [JsonPropertyName("succeeded")] public bool Succeeded { get; set; }
     [JsonPropertyName("message")] public string Message { get; set; } = string.Empty;
     [JsonPropertyName("backup_path")] public string? BackupPath { get; set; }
+    [JsonPropertyName("locking_processes")] public List<LockingProcessInfo> LockingProcesses { get; set; } = new();
 }
 
 public sealed class DeleteLeftoversReport

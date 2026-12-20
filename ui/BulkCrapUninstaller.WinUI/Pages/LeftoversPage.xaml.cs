@@ -139,8 +139,7 @@ public sealed partial class LeftoversPage : Page
         BusyOverlay.Visibility = Visibility.Visible;
         BusyText.Text = "Scanning Program Files for orphaned directories via Rust engine...";
         EmptyPlaceholder.Visibility = Visibility.Collapsed;
-        ScanOrphansBtn.IsEnabled = false;
-        DeleteSelectedBtn.IsEnabled = false;
+        SetActionButtonsEnabled(false);
 
         try
         {
@@ -181,8 +180,7 @@ public sealed partial class LeftoversPage : Page
         finally
         {
             BusyOverlay.Visibility = Visibility.Collapsed;
-            ScanOrphansBtn.IsEnabled = true;
-            DeleteSelectedBtn.IsEnabled = true;
+            SetActionButtonsEnabled(true);
         }
     }
 
@@ -227,8 +225,7 @@ public sealed partial class LeftoversPage : Page
 
         BusyOverlay.Visibility = Visibility.Visible;
         BusyText.Text = simulate ? "Simulating leftover deletion..." : "Deleting selected leftovers safely...";
-        ScanOrphansBtn.IsEnabled = false;
-        DeleteSelectedBtn.IsEnabled = false;
+        SetActionButtonsEnabled(false);
 
         try
         {
@@ -250,32 +247,39 @@ public sealed partial class LeftoversPage : Page
                 ApplyFilter();
             }
 
-            string freed = report.BytesFreed == 0 ? "0 KB" : AppEntry.FormatSizeKb(Math.Max(1, report.BytesFreed / 1024));
-            var detail = new StringBuilder();
-            detail.AppendLine($"Succeeded: {report.Succeeded} / {report.Total}   •   Failed: {report.Failed}   •   Freed: {freed}");
+            // Collect any processes locking files that failed to delete
+            var lockedFailures = report.Results
+                .Where(r => !r.Succeeded && r.LockingProcesses.Count > 0)
+                .ToList();
 
-            var failedItems = report.Results.Where(r => !r.Succeeded).Take(6).ToList();
-            if (failedItems.Count > 0)
+            if (!simulate && lockedFailures.Count > 0)
             {
-                detail.AppendLine();
-                detail.AppendLine("Failed items:");
-                foreach (var f in failedItems)
+                BusyOverlay.Visibility = Visibility.Collapsed;
+                SetActionButtonsEnabled(true);
+
+                var uniqueLockers = MergeLockingProcesses(lockedFailures.SelectMany(f => f.LockingProcesses));
+                var retryItems = selected
+                    .Where(item => lockedFailures.Any(f => f.ItemId == item.Id))
+                    .ToList();
+
+                var retryReport = await ShowLockingProcessesDialogAsync(
+                    uniqueLockers,
+                    retryItems,
+                    toRecycle,
+                    backupReg);
+
+                if (retryReport is not null)
                 {
-                    detail.AppendLine($"• {f.DisplayName}: {f.Message}");
+                    report.Succeeded += retryReport.Succeeded;
+                    report.Failed = Math.Max(0, report.Total - report.Succeeded);
+                    report.BytesFreed += retryReport.BytesFreed;
+                    var retryDeletedIds = retryReport.Results.Where(r => r.Succeeded).Select(r => r.ItemId).ToHashSet();
+                    AppState.Current.DetectedLeftovers.RemoveAll(i => retryDeletedIds.Contains(i.Id));
+                    ApplyFilter();
                 }
             }
 
-            var backedUp = report.Results.Where(r => !string.IsNullOrEmpty(r.BackupPath)).Take(3).ToList();
-            if (backedUp.Count > 0)
-            {
-                detail.AppendLine();
-                detail.AppendLine($"Registry backups saved to: {Path.GetDirectoryName(backedUp[0].BackupPath)}");
-            }
-
-            StatusInfoBar.Severity = report.Failed > 0 ? InfoBarSeverity.Warning : InfoBarSeverity.Success;
-            StatusInfoBar.Title = simulate ? "Simulation Complete" : "Leftover Cleanup Complete";
-            StatusInfoBar.Message = detail.ToString().Trim();
-            StatusInfoBar.IsOpen = true;
+            ShowDeletionSummary(report, simulate);
         }
         catch (Exception ex)
         {
@@ -287,8 +291,272 @@ public sealed partial class LeftoversPage : Page
         finally
         {
             BusyOverlay.Visibility = Visibility.Collapsed;
-            ScanOrphansBtn.IsEnabled = true;
-            DeleteSelectedBtn.IsEnabled = true;
+            SetActionButtonsEnabled(true);
         }
+    }
+
+    private async void CheckFileLocks_Click(object sender, RoutedEventArgs e)
+    {
+        var fsItems = AppState.Current.DetectedLeftovers
+            .Where(i => i.IsSelected && i.Kind is JunkKind.FileSystemDirectory or JunkKind.FileSystemFile or JunkKind.Shortcut)
+            .ToList();
+
+        if (fsItems.Count == 0 && LeftoversListView.SelectedItem is JunkItem focused
+            && focused.Kind is JunkKind.FileSystemDirectory or JunkKind.FileSystemFile or JunkKind.Shortcut)
+        {
+            fsItems.Add(focused);
+        }
+
+        if (fsItems.Count == 0)
+        {
+            StatusInfoBar.Severity = InfoBarSeverity.Informational;
+            StatusInfoBar.Title = "No Files Selected";
+            StatusInfoBar.Message = "Select one or more leftover files or folders to check which programs are using them.";
+            StatusInfoBar.IsOpen = true;
+            return;
+        }
+
+        BusyOverlay.Visibility = Visibility.Visible;
+        BusyText.Text = $"Checking which programs are using {fsItems.Count} leftover path(s)...";
+        SetActionButtonsEnabled(false);
+
+        try
+        {
+            var lockers = await Task.Run(() => RustCoreBridge.FindLockingProcesses(new CheckLocksRequest
+            {
+                Paths = fsItems.Select(i => i.Path).ToList()
+            }));
+
+            BusyOverlay.Visibility = Visibility.Collapsed;
+            SetActionButtonsEnabled(true);
+
+            if (lockers.Count == 0)
+            {
+                StatusInfoBar.Severity = InfoBarSeverity.Success;
+                StatusInfoBar.Title = "No File Locks Detected";
+                StatusInfoBar.Message = $"No running programs or processes are currently holding locks on the {fsItems.Count} checked path(s).";
+                StatusInfoBar.IsOpen = true;
+                return;
+            }
+
+            await ShowLockingProcessesDialogAsync(
+                lockers,
+                retryItems: null,
+                moveToRecycleBin: RecycleBinCheck.IsChecked == true,
+                backupRegistry: BackupRegistryCheck.IsChecked == true);
+        }
+        catch (Exception ex)
+        {
+            StatusInfoBar.Severity = InfoBarSeverity.Error;
+            StatusInfoBar.Title = "Lock Check Failed";
+            StatusInfoBar.Message = ex.Message;
+            StatusInfoBar.IsOpen = true;
+        }
+        finally
+        {
+            BusyOverlay.Visibility = Visibility.Collapsed;
+            SetActionButtonsEnabled(true);
+        }
+    }
+
+    private async Task<DeleteLeftoversReport?> ShowLockingProcessesDialogAsync(
+        List<LockingProcessInfo> lockers,
+        List<JunkItem>? retryItems,
+        bool moveToRecycleBin,
+        bool backupRegistry)
+    {
+        var panel = new StackPanel { Spacing = 10, MinWidth = 460 };
+        panel.Children.Add(new TextBlock
+        {
+            Text = retryItems is not null
+                ? "Some leftover files could not be deleted because the following program(s) or process(es) are currently using them:"
+                : "The following running program(s) or process(es) are currently holding locks on the selected leftover files:",
+            TextWrapping = TextWrapping.Wrap
+        });
+
+        var checkBoxes = new List<(CheckBox Box, LockingProcessInfo Proc)>();
+        var listPanel = new StackPanel { Spacing = 8 };
+
+        foreach (var proc in lockers)
+        {
+            var label = $"{proc.AppName}  (PID {proc.Pid} • {proc.AppType})";
+            if (!string.IsNullOrWhiteSpace(proc.ServiceName))
+            {
+                label += $" [Service: {proc.ServiceName}]";
+            }
+            if (proc.IsCritical)
+            {
+                label += " — System/Explorer (unchecked for safety)";
+            }
+
+            var itemStack = new StackPanel { Spacing = 2 };
+            var cb = new CheckBox
+            {
+                Content = label,
+                IsChecked = !proc.IsCritical
+            };
+            itemStack.Children.Add(cb);
+
+            if (!string.IsNullOrWhiteSpace(proc.ExecutablePath))
+            {
+                itemStack.Children.Add(new TextBlock
+                {
+                    Text = $"Executable: {proc.ExecutablePath}",
+                    FontSize = 11,
+                    Margin = new Thickness(28, 0, 0, 0),
+                    TextWrapping = TextWrapping.Wrap,
+                    Opacity = 0.75
+                });
+            }
+
+            if (proc.LockedPaths.Count > 0)
+            {
+                var lockedList = string.Join(", ", proc.LockedPaths.Take(3));
+                if (proc.LockedPaths.Count > 3) lockedList += $" (+{proc.LockedPaths.Count - 3} more)";
+                itemStack.Children.Add(new TextBlock
+                {
+                    Text = $"Using: {lockedList}",
+                    FontSize = 11,
+                    Margin = new Thickness(28, 0, 0, 0),
+                    TextWrapping = TextWrapping.Wrap,
+                    Opacity = 0.75
+                });
+            }
+
+            listPanel.Children.Add(itemStack);
+            checkBoxes.Add((cb, proc));
+        }
+
+        panel.Children.Add(new ScrollViewer
+        {
+            MaxHeight = 320,
+            Content = listPanel
+        });
+
+        var dlg = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = "Files In Use — Locking Processes Detected",
+            Content = panel,
+            PrimaryButtonText = retryItems is not null ? "End Selected & Retry Delete" : "End Selected Processes",
+            CloseButtonText = "Close",
+            DefaultButton = ContentDialogButton.Close
+        };
+
+        if (await dlg.ShowAsync() != ContentDialogResult.Primary)
+        {
+            return null;
+        }
+
+        var pidsToKill = checkBoxes
+            .Where(x => x.Box.IsChecked == true)
+            .Select(x => x.Proc.Pid)
+            .Distinct()
+            .ToList();
+
+        if (pidsToKill.Count == 0)
+        {
+            return null;
+        }
+
+        BusyOverlay.Visibility = Visibility.Visible;
+        BusyText.Text = retryItems is not null
+            ? $"Ending {pidsToKill.Count} locking process(es) and retrying deletion..."
+            : $"Ending {pidsToKill.Count} locking process(es)...";
+        SetActionButtonsEnabled(false);
+
+        var termResults = await Task.Run(() => RustCoreBridge.TerminateProcesses(new TerminateProcessesRequest
+        {
+            Pids = pidsToKill
+        }));
+
+        int killed = termResults.Count(r => r.Succeeded);
+
+        if (retryItems is null || retryItems.Count == 0)
+        {
+            StatusInfoBar.Severity = killed == pidsToKill.Count ? InfoBarSeverity.Success : InfoBarSeverity.Warning;
+            StatusInfoBar.Title = "Process Termination Complete";
+            StatusInfoBar.Message = $"Ended {killed} of {pidsToKill.Count} process(es). You can now delete the leftover files.";
+            StatusInfoBar.IsOpen = true;
+            return null;
+        }
+
+        return await Task.Run(() => RustCoreBridge.DeleteLeftovers(new DeleteLeftoversRequest
+        {
+            Items = retryItems,
+            MoveToRecycleBin = moveToRecycleBin,
+            BackupRegistry = backupRegistry,
+            BackupDir = AppState.Current.Settings.RegistryBackupDir,
+            Simulate = false
+        }));
+    }
+
+    private static List<LockingProcessInfo> MergeLockingProcesses(IEnumerable<LockingProcessInfo> input)
+    {
+        var map = new Dictionary<uint, LockingProcessInfo>();
+        foreach (var p in input)
+        {
+            if (map.TryGetValue(p.Pid, out var existing))
+            {
+                foreach (var lp in p.LockedPaths)
+                {
+                    if (!existing.LockedPaths.Contains(lp, StringComparer.OrdinalIgnoreCase))
+                    {
+                        existing.LockedPaths.Add(lp);
+                    }
+                }
+            }
+            else
+            {
+                map[p.Pid] = new LockingProcessInfo
+                {
+                    Pid = p.Pid,
+                    AppName = p.AppName,
+                    ServiceName = p.ServiceName,
+                    ExecutablePath = p.ExecutablePath,
+                    AppType = p.AppType,
+                    IsCritical = p.IsCritical,
+                    LockedPaths = new List<string>(p.LockedPaths)
+                };
+            }
+        }
+        return map.Values.OrderBy(p => p.IsCritical).ThenBy(p => p.AppName, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    private void ShowDeletionSummary(DeleteLeftoversReport report, bool simulate)
+    {
+        string freed = report.BytesFreed == 0 ? "0 KB" : AppEntry.FormatSizeKb(Math.Max(1, report.BytesFreed / 1024));
+        var detail = new StringBuilder();
+        detail.AppendLine($"Succeeded: {report.Succeeded} / {report.Total}   •   Failed: {report.Failed}   •   Freed: {freed}");
+
+        var failedItems = report.Results.Where(r => !r.Succeeded).Take(6).ToList();
+        if (failedItems.Count > 0)
+        {
+            detail.AppendLine();
+            detail.AppendLine("Failed items:");
+            foreach (var f in failedItems)
+            {
+                detail.AppendLine($"• {f.DisplayName}: {f.Message}");
+            }
+        }
+
+        var backedUp = report.Results.Where(r => !string.IsNullOrEmpty(r.BackupPath)).Take(3).ToList();
+        if (backedUp.Count > 0)
+        {
+            detail.AppendLine();
+            detail.AppendLine($"Registry backups saved to: {Path.GetDirectoryName(backedUp[0].BackupPath)}");
+        }
+
+        StatusInfoBar.Severity = report.Failed > 0 ? InfoBarSeverity.Warning : InfoBarSeverity.Success;
+        StatusInfoBar.Title = simulate ? "Simulation Complete" : "Leftover Cleanup Complete";
+        StatusInfoBar.Message = detail.ToString().Trim();
+        StatusInfoBar.IsOpen = true;
+    }
+
+    private void SetActionButtonsEnabled(bool enabled)
+    {
+        CheckLocksBtn.IsEnabled = enabled;
+        ScanOrphansBtn.IsEnabled = enabled;
+        DeleteSelectedBtn.IsEnabled = enabled;
     }
 }

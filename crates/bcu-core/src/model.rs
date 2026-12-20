@@ -428,6 +428,42 @@ pub struct DeleteLeftoversRequest {
     pub simulate: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LockingProcessInfo {
+    pub pid: u32,
+    pub app_name: String,
+    pub service_name: String,
+    pub executable_path: String,
+    pub app_type: String,
+    pub is_critical: bool,
+    pub locked_paths: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CheckLocksRequest {
+    pub paths: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TerminateProcessesRequest {
+    pub pids: Vec<u32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TerminateProcessResult {
+    pub pid: u32,
+    pub succeeded: bool,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SelfUninstallInfo {
+    pub is_installed: bool,
+    pub uninstaller_path: Option<String>,
+    pub install_dir: String,
+    pub settings_dir: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DeleteItemResult {
     pub item_id: String,
@@ -436,6 +472,8 @@ pub struct DeleteItemResult {
     pub succeeded: bool,
     pub message: String,
     pub backup_path: Option<String>,
+    #[serde(default)]
+    pub locking_processes: Vec<LockingProcessInfo>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -79,6 +79,7 @@ fn delete_single_item(
                     message: "Blocked by safety guard: protected system or known directory."
                         .to_string(),
                     backup_path: None,
+                    locking_processes: Vec::new(),
                 };
             }
 
@@ -91,6 +92,7 @@ fn delete_single_item(
                     succeeded: true,
                     message: "Already removed.".to_string(),
                     backup_path: None,
+                    locking_processes: Vec::new(),
                 };
             }
 
@@ -110,6 +112,7 @@ fn delete_single_item(
                         item.path
                     ),
                     backup_path: None,
+                    locking_processes: Vec::new(),
                 };
             }
 
@@ -133,15 +136,31 @@ fn delete_single_item(
                         "Permanently deleted.".to_string()
                     },
                     backup_path: None,
+                    locking_processes: Vec::new(),
                 },
-                Err(err) => DeleteItemResult {
-                    item_id: item.id.clone(),
-                    display_name: item.display_name.clone(),
-                    kind: item.kind,
-                    succeeded: false,
-                    message: err,
-                    backup_path: None,
-                },
+                Err(err) => {
+                    // Automatically probe which programs/processes are locking this file or folder!
+                    let lockers =
+                        crate::locks::find_locking_processes_for_paths(&[item.path.clone()]);
+                    let msg = if lockers.is_empty() {
+                        err
+                    } else {
+                        let summary: Vec<String> = lockers
+                            .iter()
+                            .map(|p| format!("{} (PID {})", p.app_name, p.pid))
+                            .collect();
+                        format!("{err} — In use by: {}", summary.join(", "))
+                    };
+                    DeleteItemResult {
+                        item_id: item.id.clone(),
+                        display_name: item.display_name.clone(),
+                        kind: item.kind,
+                        succeeded: false,
+                        message: msg,
+                        backup_path: None,
+                        locking_processes: lockers,
+                    }
+                }
             }
         }
         JunkKind::RegistryKey | JunkKind::RegistryValue | JunkKind::StartupEntry => {
@@ -153,6 +172,7 @@ fn delete_single_item(
                     succeeded: true,
                     message: format!("[Simulation] Would delete registry entry '{}'", item.display_name),
                     backup_path: None,
+                    locking_processes: Vec::new(),
                 };
             }
 
@@ -192,6 +212,7 @@ fn delete_single_item(
                     succeeded: true,
                     message: "Deleted from registry.".to_string(),
                     backup_path,
+                    locking_processes: Vec::new(),
                 },
                 Err(err) => DeleteItemResult {
                     item_id: item.id.clone(),
@@ -200,6 +221,7 @@ fn delete_single_item(
                     succeeded: false,
                     message: err,
                     backup_path,
+                    locking_processes: Vec::new(),
                 },
             }
         }
