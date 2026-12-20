@@ -118,7 +118,7 @@ pub fn scan_all_apps(settings: &AppSettings) -> ScanAppsResponse {
         all_entries.extend(orphans);
     }
 
-    // Parallel post-enrichment: collect executables & estimate missing sizes
+    // Parallel post-enrichment: collect executables, estimate missing sizes, and ensure display_icon fallback
     all_entries.par_iter_mut().for_each(|app| {
         if !app.install_location.is_empty() {
             let loc = Path::new(&app.install_location);
@@ -129,6 +129,13 @@ pub fn scan_all_apps(settings: &AppSettings) -> ScanAppsResponse {
                 if app.estimated_size_kb == 0 && !app.is_store_app {
                     app.estimated_size_kb = fast_dir_size_kb(loc, 3, 2500);
                 }
+            }
+        }
+        if app.display_icon.trim().is_empty() {
+            if let Some(best_exe) = pick_best_icon_executable(&app.sorted_executables, &app.display_name_trimmed) {
+                app.display_icon = best_exe;
+            } else if !app.uninstaller_full_filename.is_empty() {
+                app.display_icon = app.uninstaller_full_filename.clone();
             }
         }
     });
@@ -217,3 +224,35 @@ pub fn fast_dir_size_kb(dir: &Path, max_depth: usize, max_files: usize) -> u64 {
     }
     total_bytes / 1024
 }
+
+fn pick_best_icon_executable(executables: &[String], display_name: &str) -> Option<String> {
+    if executables.is_empty() {
+        return None;
+    }
+    let name_lower = display_name.to_lowercase();
+    executables
+        .iter()
+        .min_by_key(|exe| {
+            let fname = Path::new(exe)
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("")
+                .to_lowercase();
+            let is_helper = fname.starts_with("unins")
+                || fname.contains("uninstall")
+                || fname.contains("crash")
+                || fname.contains("update")
+                || fname.contains("helper")
+                || fname.contains("setup");
+            let matches_name = !fname.is_empty()
+                && !name_lower.is_empty()
+                && (name_lower.contains(&fname) || fname.contains(&name_lower));
+            match (is_helper, matches_name) {
+                (false, true) => 0,
+                (false, false) => 1,
+                (true, _) => 2,
+            }
+        })
+        .cloned()
+}
+

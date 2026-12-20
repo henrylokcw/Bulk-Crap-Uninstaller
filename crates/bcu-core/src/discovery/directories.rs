@@ -72,10 +72,14 @@ pub fn scan_orphaned_directories(
                 continue;
             }
 
-            // Skip if any registered app already points inside or covers this folder
+            // Skip if any registered app already points inside, covers, or matches this folder by name
             let already_known = existing_locations.iter().any(|loc| {
                 sub_path_is_inside_base_path(&sub_str, loc, true)
                     || sub_path_is_inside_base_path(loc, &sub_str, true)
+            }) || existing_apps.iter().any(|a| {
+                !a.display_name_trimmed.is_empty()
+                    && (a.display_name_trimmed.eq_ignore_ascii_case(dir_name)
+                        || a.display_name.eq_ignore_ascii_case(dir_name))
             });
             if already_known {
                 continue;
@@ -86,10 +90,12 @@ pub fn scan_orphaned_directories(
                 continue;
             }
 
+            let best_icon = executables.first().cloned().unwrap_or_default();
             let mut app = AppEntry {
                 display_name: dir_name.to_string(),
                 publisher: String::new(),
                 install_location: sub_str,
+                display_icon: best_icon,
                 uninstaller_kind: UninstallerType::SimpleDelete,
                 architecture: arch,
                 is_registered: false,

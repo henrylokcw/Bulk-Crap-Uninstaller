@@ -81,13 +81,17 @@ pub fn parse_appx_json(json_str: &str) -> Vec<AppEntry> {
             "powershell.exe -NoProfile -NonInteractive -Command \"Remove-AppxPackage -Package '{escaped}'\""
         );
 
+        let install_loc = pkg.install_location.unwrap_or_default();
+        let resolved_icon = resolve_appx_logo_path(&install_loc).unwrap_or_default();
+
         let mut entry = AppEntry {
             display_name,
             publisher,
             display_version: pkg.version.unwrap_or_default(),
-            install_location: pkg.install_location.unwrap_or_default(),
+            install_location: install_loc,
             uninstall_string: cmd.clone(),
             quiet_uninstall_string: cmd,
+            display_icon: resolved_icon,
             registry_key_name: full_name.clone(),
             uninstaller_kind: UninstallerType::StoreApp,
             architecture: arch,
@@ -102,6 +106,105 @@ pub fn parse_appx_json(json_str: &str) -> Vec<AppEntry> {
         apps.push(entry);
     }
     apps
+}
+
+/// Resolves an Appx package's icon PNG from `<InstallLocation>\AppxManifest.xml`,
+/// handling Windows MRT scale/targetsize qualifiers (e.g. `Square44x44Logo.targetsize-48.png`).
+pub fn resolve_appx_logo_path(install_location: &str) -> Option<String> {
+    if install_location.trim().is_empty() {
+        return None;
+    }
+    let root = std::path::Path::new(install_location);
+    let manifest_path = root.join("AppxManifest.xml");
+    let xml = std::fs::read_to_string(&manifest_path).ok()?;
+
+    let mut rel_candidates = Vec::new();
+    for attr in ["Square44x44Logo=\"", "Square150x150Logo=\"", "Logo=\""] {
+        if let Some(val) = extract_xml_attr(&xml, attr) {
+            rel_candidates.push(val);
+        }
+    }
+    if let Some(tag_val) = extract_xml_elem(&xml, "Logo") {
+        rel_candidates.push(tag_val);
+    }
+
+    for rel in rel_candidates {
+        let normalized = rel.replace('/', "\\");
+        let direct = root.join(&normalized);
+        if direct.is_file() {
+            return Some(direct.to_string_lossy().into_owned());
+        }
+        // Check Windows MRT qualified variants in the same directory
+        if let (Some(parent), Some(stem), Some(ext)) = (
+            direct.parent(),
+            direct.file_stem().and_then(|s| s.to_str()),
+            direct.extension().and_then(|s| s.to_str()),
+        ) {
+            if let Ok(entries) = std::fs::read_dir(parent) {
+                let prefix = format!("{}.", stem.to_lowercase());
+                let ext_lower = ext.to_lowercase();
+                let mut matches: Vec<std::path::PathBuf> = entries
+                    .flatten()
+                    .map(|e| e.path())
+                    .filter(|p| {
+                        p.is_file()
+                            && p.extension()
+                                .and_then(|s| s.to_str())
+                                .is_some_and(|e| e.eq_ignore_ascii_case(&ext_lower))
+                            && p.file_name()
+                                .and_then(|s| s.to_str())
+                                .is_some_and(|n| n.to_lowercase().starts_with(&prefix))
+                    })
+                    .collect();
+
+                // Prefer non-contrast targetsize-48 / targetsize-32 / scale-200 / scale-100
+                matches.sort_by_key(|p| {
+                    let n = p
+                        .file_name()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("")
+                        .to_lowercase();
+                    let contrast_penalty = if n.contains("contrast") { 100 } else { 0 };
+                    let size_rank = if n.contains("targetsize-48") {
+                        0
+                    } else if n.contains("targetsize-32") {
+                        1
+                    } else if n.contains("scale-200") {
+                        2
+                    } else if n.contains("scale-150") {
+                        3
+                    } else if n.contains("scale-100") {
+                        4
+                    } else {
+                        10
+                    };
+                    contrast_penalty + size_rank
+                });
+
+                if let Some(best) = matches.first() {
+                    return Some(best.to_string_lossy().into_owned());
+                }
+            }
+        }
+    }
+
+    None
+}
+
+fn extract_xml_attr(xml: &str, attr_prefix: &str) -> Option<String> {
+    let start = xml.find(attr_prefix)? + attr_prefix.len();
+    let end = xml[start..].find('"')?;
+    let val = xml[start..start + end].trim();
+    if val.is_empty() { None } else { Some(val.to_string()) }
+}
+
+fn extract_xml_elem(xml: &str, tag: &str) -> Option<String> {
+    let open = format!("<{tag}>");
+    let close = format!("</{tag}>");
+    let start = xml.find(&open)? + open.len();
+    let end = xml[start..].find(&close)?;
+    let val = xml[start..start + end].trim();
+    if val.is_empty() { None } else { Some(val.to_string()) }
 }
 
 fn prettify_store_name(raw: &str) -> String {

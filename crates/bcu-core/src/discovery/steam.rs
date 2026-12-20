@@ -36,7 +36,18 @@ pub fn scan_steam_apps() -> Vec<AppEntry> {
             };
             if fname.starts_with("appmanifest_") && fname.ends_with(".acf") {
                 if let Ok(acf_text) = fs::read_to_string(&path) {
-                    if let Some(app) = parse_appmanifest(&acf_text, &steamapps) {
+                    if let Some(mut app) = parse_appmanifest(&acf_text, &steamapps) {
+                        if app.display_icon.is_empty() {
+                            if let Some(appid) = app.registry_key_name.strip_prefix("Steam App ") {
+                                let icon_jpg = steam_root
+                                    .join("appcache")
+                                    .join("librarycache")
+                                    .join(format!("{appid}_icon.jpg"));
+                                if icon_jpg.is_file() {
+                                    app.display_icon = icon_jpg.to_string_lossy().into_owned();
+                                }
+                            }
+                        }
                         apps.push(app);
                     }
                 }

@@ -1,6 +1,8 @@
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Text.Json.Serialization;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Media;
 
 namespace BulkCrapUninstaller.WinUI.Models;
 
@@ -186,6 +188,7 @@ public sealed class AppSettings
 public sealed class AppEntry : INotifyPropertyChanged
 {
     private bool _isSelected;
+    private ImageSource? _appIcon;
 
     [JsonIgnore]
     public bool IsSelected
@@ -200,6 +203,36 @@ public sealed class AppEntry : INotifyPropertyChanged
             }
         }
     }
+
+    [JsonIgnore]
+    public ImageSource? AppIcon
+    {
+        get => _appIcon;
+        set
+        {
+            if (!ReferenceEquals(_appIcon, value))
+            {
+                _appIcon = value;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(FallbackIconVisibility));
+            }
+        }
+    }
+
+    [JsonIgnore]
+    public Visibility FallbackIconVisibility => _appIcon is null ? Visibility.Visible : Visibility.Collapsed;
+
+    [JsonIgnore]
+    public string FallbackIconGlyph => UninstallerKind switch
+    {
+        UninstallerType.StoreApp => "\uE719",
+        UninstallerType.Steam => "\uE7FC",
+        UninstallerType.Msiexec => "\uE7B8",
+        UninstallerType.SimpleDelete => "\uE8B7",
+        UninstallerType.WindowsFeature or UninstallerType.WindowsUpdate => "\uE770",
+        UninstallerType.Scoop or UninstallerType.Chocolatey or UninstallerType.PowerShell => "\uE756",
+        _ => "\uE71D"
+    };
 
     [JsonPropertyName("id")] public string Id { get; set; } = string.Empty;
     [JsonPropertyName("display_name")] public string DisplayName { get; set; } = string.Empty;

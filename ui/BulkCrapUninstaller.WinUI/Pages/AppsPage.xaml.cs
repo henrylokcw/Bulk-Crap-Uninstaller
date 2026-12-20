@@ -188,8 +188,24 @@ public sealed partial class AppsPage : Page
 
     private void ItemCheckBox_Click(object sender, RoutedEventArgs e) => UpdateStats();
 
+    private void AppsListView_ContainerContentChanging(ListViewBase sender, ContainerContentChangingEventArgs args)
+    {
+        if (!args.InRecycleQueue && args.Item is AppEntry app)
+        {
+            AppIconService.Current.EnsureIconLoaded(app, DispatcherQueue);
+        }
+    }
+
+    private AppEntry? _inspectedApp;
+
     private void AppsListView_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
+        if (_inspectedApp is not null)
+        {
+            _inspectedApp.PropertyChanged -= InspectedApp_PropertyChanged;
+            _inspectedApp = null;
+        }
+
         if (AppsListView.SelectedItem is not AppEntry app)
         {
             DetailEmptyText.Visibility = Visibility.Visible;
@@ -197,8 +213,16 @@ public sealed partial class AppsPage : Page
             return;
         }
 
+        _inspectedApp = app;
+        _inspectedApp.PropertyChanged += InspectedApp_PropertyChanged;
+        AppIconService.Current.EnsureIconLoaded(app, DispatcherQueue);
+
         DetailEmptyText.Visibility = Visibility.Collapsed;
         DetailContent.Visibility = Visibility.Visible;
+
+        DetailAppIconImage.Source = app.AppIcon;
+        DetailFallbackGlyph.Glyph = app.FallbackIconGlyph;
+        DetailFallbackIconBorder.Visibility = app.FallbackIconVisibility;
 
         DetailName.Text = app.DisplayName;
         DetailPublisher.Text = string.IsNullOrWhiteSpace(app.Publisher) ? "Unknown publisher" : app.Publisher;
@@ -211,6 +235,15 @@ public sealed partial class AppsPage : Page
         DetailRegistryPath.Text = string.IsNullOrWhiteSpace(app.RegistryPath) ? "—" : app.RegistryPath;
         DetailUninstallString.Text = string.IsNullOrWhiteSpace(app.UninstallString) ? "—" : app.UninstallString;
         DetailQuietString.Text = string.IsNullOrWhiteSpace(app.QuietUninstallString) ? "Not available" : app.QuietUninstallString;
+    }
+
+    private void InspectedApp_PropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (sender is AppEntry app && e.PropertyName == nameof(AppEntry.AppIcon))
+        {
+            DetailAppIconImage.Source = app.AppIcon;
+            DetailFallbackIconBorder.Visibility = app.FallbackIconVisibility;
+        }
     }
 
     private List<AppEntry> GetSelectedAppsOrFocused()
