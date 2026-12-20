@@ -1,0 +1,16 @@
+[package]
+name = "bcu-ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "C-ABI DLL bridge exposing bcu-core to the WinUI 3 desktop frontend"
+
+[lib]
+name = "bcu_core"
+crate-type = ["cdylib"]
+doctest = false
+
+[dependencies]
+bcu-core = { path = "../bcu-core" }
+serde.workspace = true
+serde_json.workspace = true

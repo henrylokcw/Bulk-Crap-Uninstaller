@@ -1,0 +1,190 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="BulkCrapUninstaller.WinUI.Pages.SettingsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <ScrollViewer Padding="28,20,28,32">
+        <StackPanel Spacing="20" MaxWidth="920" HorizontalAlignment="Left">
+            <StackPanel Spacing="4">
+                <TextBlock Text="Settings" Style="{ThemeResource TitleTextBlockStyle}" />
+                <TextBlock Text="Configure appearance, Rust discovery sources, uninstall behavior, and leftover safety options." Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            </StackPanel>
+
+            <!-- Appearance & Theme Card -->
+            <Border
+                CornerRadius="8"
+                Padding="20"
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1">
+                <StackPanel Spacing="14">
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <FontIcon Glyph="&#xE790;" FontSize="18" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                        <TextBlock Text="Appearance" Style="{ThemeResource SubtitleTextBlockStyle}" />
+                    </StackPanel>
+                    <TextBlock Text="Choose which color theme Bulk Crap Uninstaller uses. Follow System automatically switches between Light and Dark mode when Windows changes." TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <RadioButtons
+                        x:Name="ThemeRadioButtons"
+                        Header="App theme"
+                        MaxColumns="3"
+                        SelectionChanged="ThemeRadioButtons_SelectionChanged">
+                        <RadioButton Content="Follow System" Tag="System" />
+                        <RadioButton Content="Light" Tag="Light" />
+                        <RadioButton Content="Dark" Tag="Dark" />
+                    </RadioButtons>
+                </StackPanel>
+            </Border>
+
+            <!-- Discovery Sources Card -->
+            <Border
+                CornerRadius="8"
+                Padding="20"
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1">
+                <StackPanel Spacing="12">
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <FontIcon Glyph="&#xE721;" FontSize="18" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                        <TextBlock Text="Application Discovery Sources (Rust Engine)" Style="{ThemeResource SubtitleTextBlockStyle}" />
+                    </StackPanel>
+
+                    <Grid ColumnSpacing="24" RowSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <ToggleSwitch x:Name="ScanRegistryToggle" Grid.Row="0" Grid.Column="0" Header="Windows Registry (HKLM / HKCU / Wow6432Node)" Toggled="SettingChanged" />
+                        <ToggleSwitch x:Name="ScanStoreToggle" Grid.Row="0" Grid.Column="1" Header="Microsoft Store / UWP Apps" Toggled="SettingChanged" />
+                        <ToggleSwitch x:Name="ScanSteamToggle" Grid.Row="1" Grid.Column="0" Header="Steam Games" Toggled="SettingChanged" />
+                        <ToggleSwitch x:Name="ScanScoopToggle" Grid.Row="1" Grid.Column="1" Header="Scoop Packages" Toggled="SettingChanged" />
+                        <ToggleSwitch x:Name="ScanChocoToggle" Grid.Row="2" Grid.Column="0" Header="Chocolatey Packages" Toggled="SettingChanged" />
+                        <ToggleSwitch x:Name="ScanOrphansToggle" Grid.Row="2" Grid.Column="1" Header="Orphaned / Portable Program Files Folders" Toggled="SettingChanged" />
+                        <ToggleSwitch x:Name="ScanWinFeaturesToggle" Grid.Row="3" Grid.Column="0" Header="Windows Optional Features" Toggled="SettingChanged" />
+                        <ToggleSwitch x:Name="ScanWinUpdatesToggle" Grid.Row="3" Grid.Column="1" Header="Windows Updates (HotFixes)" Toggled="SettingChanged" />
+                    </Grid>
+
+                    <TextBox
+                        x:Name="CustomDirsBox"
+                        Header="Custom Program Files / App Directories (one path per line)"
+                        AcceptsReturn="True"
+                        Height="80"
+                        PlaceholderText="D:\Apps&#x0a;E:\PortableGames"
+                        LostFocus="CustomDirsBox_LostFocus" />
+                </StackPanel>
+            </Border>
+
+            <!-- Uninstall Behavior Card -->
+            <Border
+                CornerRadius="8"
+                Padding="20"
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1">
+                <StackPanel Spacing="12">
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <FontIcon Glyph="&#xE756;" FontSize="18" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                        <TextBlock Text="Uninstaller Behavior" Style="{ThemeResource SubtitleTextBlockStyle}" />
+                    </StackPanel>
+
+                    <Grid ColumnSpacing="24" RowSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <ToggleSwitch x:Name="PreferQuietToggle" Grid.Row="0" Grid.Column="0" Header="Prefer Quiet (Silent) Uninstallation" Toggled="SettingChanged" />
+                        <ToggleSwitch x:Name="RetryFailedQuietToggle" Grid.Row="0" Grid.Column="1" Header="Retry Failed Quiet Uninstalls Interactively" Toggled="SettingChanged" />
+                        <ToggleSwitch x:Name="AutoKillStuckToggle" Grid.Row="1" Grid.Column="0" Header="Auto-Terminate Stuck Quiet Uninstallers" Toggled="SettingChanged" />
+                        <NumberBox x:Name="StuckTimeoutBox" Grid.Row="1" Grid.Column="1" Header="Quiet Uninstaller Timeout (seconds)" Minimum="15" Maximum="3600" SpinButtonPlacementMode="Compact" ValueChanged="StuckTimeoutBox_ValueChanged" />
+                        <ToggleSwitch x:Name="RestorePointToggle" Grid.Row="2" Grid.Column="0" Header="Create System Restore Point Before Bulk Uninstall" Toggled="SettingChanged" />
+                        <ToggleSwitch x:Name="AutoScanLeftoversToggle" Grid.Row="2" Grid.Column="1" Header="Automatically Scan Leftovers After Uninstall" Toggled="SettingChanged" />
+                    </Grid>
+
+                    <ToggleSwitch x:Name="SimulateOnlyToggle" Header="Simulation / Dry-Run Mode (preview actions without uninstalling or deleting)" Toggled="SettingChanged" />
+                </StackPanel>
+            </Border>
+
+            <!-- Leftover Detection & Deletion Safety Card -->
+            <Border
+                CornerRadius="8"
+                Padding="20"
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1">
+                <StackPanel Spacing="12">
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <FontIcon Glyph="&#xE72E;" FontSize="18" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                        <TextBlock Text="Leftover Detection &amp; Safety" Style="{ThemeResource SubtitleTextBlockStyle}" />
+                    </StackPanel>
+
+                    <Grid ColumnSpacing="24" RowSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <ToggleSwitch x:Name="RecycleBinToggle" Grid.Row="0" Grid.Column="0" Header="Move Deleted Files &amp; Folders to Recycle Bin" Toggled="SettingChanged" />
+                        <ToggleSwitch x:Name="BackupRegToggle" Grid.Row="0" Grid.Column="1" Header="Back Up Registry Keys (.reg) Before Deleting" Toggled="SettingChanged" />
+
+                        <ComboBox
+                            x:Name="ConfidenceThresholdCombo"
+                            Grid.Row="1"
+                            Grid.Column="0"
+                            Header="Auto-Select Leftovers Confidence Threshold"
+                            HorizontalAlignment="Stretch"
+                            SelectionChanged="ConfidenceThresholdCombo_SelectionChanged">
+                            <ComboBoxItem Content="Very Good only (safest)" Tag="VeryGood" />
+                            <ComboBoxItem Content="Good and above (recommended)" Tag="Good" />
+                            <ComboBoxItem Content="Questionable and above" Tag="Questionable" />
+                        </ComboBox>
+
+                        <TextBox
+                            x:Name="BackupDirBox"
+                            Grid.Row="1"
+                            Grid.Column="1"
+                            Header="Registry Backup Directory"
+                            LostFocus="BackupDirBox_LostFocus" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!-- System & About Card -->
+            <Border
+                CornerRadius="8"
+                Padding="20"
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1">
+                <StackPanel Spacing="10">
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <FontIcon Glyph="&#xE946;" FontSize="18" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                        <TextBlock Text="About &amp; Diagnostics" Style="{ThemeResource SubtitleTextBlockStyle}" />
+                    </StackPanel>
+                    <TextBlock x:Name="AboutEngineText" Text="Bulk Crap Uninstaller (Rust + WinUI 3 Fork)" FontWeight="SemiBold" />
+                    <TextBlock x:Name="SettingsPathText" Foreground="{ThemeResource TextFillColorSecondaryBrush}" IsTextSelectionEnabled="True" TextWrapping="Wrap" />
+                    <StackPanel Orientation="Horizontal" Spacing="12" Margin="0,4,0,0">
+                        <Button x:Name="ElevateButton" Content="Restart as Administrator" Click="ElevateButton_Click" />
+                        <Button Content="Reset Settings to Defaults" Click="ResetDefaults_Click" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

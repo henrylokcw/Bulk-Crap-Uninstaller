@@ -1,54 +1,101 @@
-name: CI
+name: Build Windows EXE (Rust + WinUI 3)
 
-on: 
+on:
   push:
     branches:
-    - master
+      - '**'
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-
-  build:
-    runs-on: windows-2022
+  build-windows:
+    name: Build Rust Core & WinUI 3 App (win-x64)
+    runs-on: windows-latest
 
     steps:
-    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-    
-    - uses: microsoft/setup-msbuild@6fb02220983dee41ce7ae257b6f4d8f9bf5ed4ce # v2
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-    - name: Restore
-      run: msbuild source\BulkCrapUninstaller.sln /t:Restore /p:Configuration=Release /p:Platform="Any CPU" /verbosity:minimal
-    
-    - name: Build
-      run: >
-           msbuild source\BulkCrapUninstaller.sln /t:Publish /p:Configuration=Release /p:Platform="Any CPU" /verbosity:minimal
-           /p:filealignment=512 /p:DeployOnBuild=true /p:PublishSingleFile=False /p:SelfContained=False /p:PublishReadyToRun=false /p:PublishTrimmed=False
-           /p:PublishProtocol=FileSystem /p:PublishDir="${{ github.workspace }}\bin\publish"
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
 
-    - name: Build launcher
-      run: >
-           msbuild "source\BCU-launcher\BCU-launcher.vcxproj" /t:Build /p:Configuration=Release /p:Platform=Win32 /m /verbosity:minimal
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
 
-    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-      with:
-        name: ${{ github.event.repository.name }}_${{ github.sha }}
-        path: bin\publish
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
 
-    - name: Test
-      run: >
-           dotnet test source\BulkCrapUninstallerTests\BulkCrapUninstallerTests.csproj
-           --configuration Release
-           --no-restore
-           --logger "trx;LogFileName=BulkCrapUninstallerTests.trx"
-           --results-directory "${{ github.workspace }}\TestResults"
+      - name: Test Rust core & FFI on Windows
+        run: cargo test --workspace
 
-    - name: Upload test results
-      if: always()
-      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-      with:
-        name: windows-test-results_${{ github.sha }}
-        path: TestResults\*.trx
-        if-no-files-found: warn
+      - name: Build Rust core DLL and CLI (Release)
+        run: cargo build --workspace --release
+
+      - name: Verify Rust build outputs
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "target\release\bcu_core.dll")) { throw "Missing bcu_core.dll" }
+          if (-not (Test-Path "target\release\bcu-cli.exe")) { throw "Missing bcu-cli.exe" }
+          Get-Item target\release\bcu_core.dll, target\release\bcu-cli.exe | Format-Table Name, Length
+
+      - name: Publish WinUI 3 desktop application (win-x64 self-contained)
+        shell: pwsh
+        run: |
+          dotnet publish ui\BulkCrapUninstaller.WinUI\BulkCrapUninstaller.WinUI.csproj `
+            -c Release `
+            -r win-x64 `
+            -p:Platform=x64 `
+            -p:SelfContained=true `
+            -p:WindowsPackageType=None `
+            -p:WindowsAppSDKSelfContained=true `
+            -o dist\BulkCrapUninstaller-win-x64
+
+      - name: Stage portable bundle and verify EXE
+        shell: pwsh
+        run: |
+          Copy-Item target\release\bcu_core.dll dist\BulkCrapUninstaller-win-x64\ -Force
+          Copy-Item target\release\bcu-cli.exe dist\BulkCrapUninstaller-win-x64\ -Force
+          Copy-Item Licence.txt dist\BulkCrapUninstaller-win-x64\ -Force
+          Copy-Item NOTICE dist\BulkCrapUninstaller-win-x64\ -Force
+
+          if (-not (Test-Path "dist\BulkCrapUninstaller-win-x64\BulkCrapUninstaller.exe")) {
+            throw "Missing BulkCrapUninstaller.exe in publish output!"
+          }
+          if (-not (Test-Path "dist\BulkCrapUninstaller-win-x64\bcu_core.dll")) {
+            throw "Missing bcu_core.dll in publish output!"
+          }
+
+          # Smoke-test the pure-Rust CLI binary on Windows runner
+          .\dist\BulkCrapUninstaller-win-x64\bcu-cli.exe --help
+          .\dist\BulkCrapUninstaller-win-x64\bcu-cli.exe list | Select-Object -First 20
+
+          Compress-Archive -Path dist\BulkCrapUninstaller-win-x64\* -DestinationPath dist\BulkCrapUninstaller-win-x64.zip -Force
+          Get-Item dist\BulkCrapUninstaller-win-x64\BulkCrapUninstaller.exe, dist\BulkCrapUninstaller-win-x64\bcu-cli.exe, dist\BulkCrapUninstaller-win-x64.zip | Format-Table Name, Length
+
+      - name: Upload portable WinUI 3 + Rust folder artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BulkCrapUninstaller-win-x64-portable
+          path: dist\BulkCrapUninstaller-win-x64
+          retention-days: 30
+
+      - name: Upload portable ZIP artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BulkCrapUninstaller-win-x64-zip
+          path: dist\BulkCrapUninstaller-win-x64.zip
+          retention-days: 30
+
+      - name: Upload standalone Rust CLI EXE
+        uses: actions/upload-artifact@v4
+        with:
+          name: bcu-cli-win-x64-exe
+          path: target\release\bcu-cli.exe
+          retention-days: 30

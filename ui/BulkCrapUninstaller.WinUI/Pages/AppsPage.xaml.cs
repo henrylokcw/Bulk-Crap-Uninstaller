@@ -1,0 +1,543 @@
+using System.Collections.ObjectModel;
+using System.Diagnostics;
+using System.Text;
+using BulkCrapUninstaller.WinUI.Interop;
+using BulkCrapUninstaller.WinUI.Models;
+using BulkCrapUninstaller.WinUI.Services;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Windows.ApplicationModel.DataTransfer;
+
+namespace BulkCrapUninstaller.WinUI.Pages;
+
+public sealed partial class AppsPage : Page
+{
+    private readonly ObservableCollection<AppEntry> _visibleApps = new();
+    private bool _isBusy;
+    private ulong _lastScanMs;
+
+    public AppsPage()
+    {
+        InitializeComponent();
+        AppsListView.ItemsSource = _visibleApps;
+
+        var s = AppState.Current.Settings;
+        ShowSystemCheck.IsChecked = s.ShowSystemComponents;
+        ShowProtectedCheck.IsChecked = s.ShowProtectedApps;
+        ShowUpdatesCheck.IsChecked = s.ShowUpdates;
+
+        Loaded += AppsPage_Loaded;
+    }
+
+    private async void AppsPage_Loaded(object sender, RoutedEventArgs e)
+    {
+        if (AppState.Current.InstalledApps.Count == 0)
+        {
+            await ScanInstalledAppsAsync();
+        }
+        else
+        {
+            ApplyFilterAndSort();
+        }
+    }
+
+    private async Task ScanInstalledAppsAsync()
+    {
+        if (_isBusy) return;
+        _isBusy = true;
+        LoadingOverlay.Visibility = Visibility.Visible;
+        LoadingText.Text = "Scanning installed applications via Rust engine...";
+        SetToolbarEnabled(false);
+
+        try
+        {
+            var settingsSnapshot = AppState.Current.Settings;
+            var resp = await Task.Run(() => RustCoreBridge.ScanApps(settingsSnapshot));
+            AppState.Current.InstalledApps = resp.Apps;
+            _lastScanMs = resp.ScanDurationMs;
+
+            ApplyFilterAndSort();
+
+            if (resp.Warnings.Count > 0)
+            {
+                ShowBanner(InfoBarSeverity.Informational, "Scan Notice", string.Join(" ", resp.Warnings));
+            }
+        }
+        catch (Exception ex)
+        {
+            ShowBanner(InfoBarSeverity.Error, "Scan Failed", ex.Message);
+        }
+        finally
+        {
+            LoadingOverlay.Visibility = Visibility.Collapsed;
+            SetToolbarEnabled(true);
+            _isBusy = false;
+        }
+    }
+
+    private void ApplyFilterAndSort()
+    {
+        var query = (SearchBox.Text ?? string.Empty).Trim();
+        var catTag = (CategoryFilterCombo.SelectedItem as ComboBoxItem)?.Tag as string ?? "all";
+        var sortTag = (SortCombo.SelectedItem as ComboBoxItem)?.Tag as string ?? "name";
+
+        bool showSystem = ShowSystemCheck.IsChecked == true;
+        bool showProtected = ShowProtectedCheck.IsChecked == true;
+        bool showUpdates = ShowUpdatesCheck.IsChecked == true;
+
+        IEnumerable<AppEntry> filtered = AppState.Current.InstalledApps;
+
+        filtered = filtered.Where(a =>
+        {
+            if (a.SystemComponent && !showSystem && catTag != "sys") return false;
+            if (a.IsProtected && !showProtected) return false;
+            if (a.IsUpdate && !showUpdates && catTag != "sys") return false;
+
+            bool catMatch = catTag switch
+            {
+                "quiet" => a.QuietUninstallPossible,
+                "registry" => a.SourceFactory == "Registry",
+                "store" => a.IsStoreApp,
+                "steam" => a.UninstallerKind == UninstallerType.Steam,
+                "pkg" => a.UninstallerKind is UninstallerType.Scoop or UninstallerType.Chocolatey,
+                "orphan" => a.IsOrphaned || a.UninstallerKind == UninstallerType.SimpleDelete,
+                "sys" => a.IsUpdate || a.SystemComponent || a.UninstallerKind is UninstallerType.WindowsFeature or UninstallerType.WindowsUpdate,
+                _ => true
+            };
+            if (!catMatch) return false;
+
+            if (!string.IsNullOrEmpty(query))
+            {
+                return a.DisplayName.Contains(query, StringComparison.OrdinalIgnoreCase)
+                    || a.Publisher.Contains(query, StringComparison.OrdinalIgnoreCase)
+                    || a.InstallLocation.Contains(query, StringComparison.OrdinalIgnoreCase)
+                    || a.KindLabel.Contains(query, StringComparison.OrdinalIgnoreCase);
+            }
+            return true;
+        });
+
+        filtered = sortTag switch
+        {
+            "size" => filtered.OrderByDescending(a => a.EstimatedSizeKb).ThenBy(a => a.DisplayName, StringComparer.OrdinalIgnoreCase),
+            "publisher" => filtered.OrderBy(a => a.Publisher, StringComparer.OrdinalIgnoreCase).ThenBy(a => a.DisplayName, StringComparer.OrdinalIgnoreCase),
+            "date" => filtered.OrderByDescending(a => a.InstallDate ?? string.Empty).ThenBy(a => a.DisplayName, StringComparer.OrdinalIgnoreCase),
+            _ => filtered.OrderBy(a => a.DisplayName, StringComparer.OrdinalIgnoreCase)
+        };
+
+        _visibleApps.Clear();
+        foreach (var app in filtered)
+        {
+            _visibleApps.Add(app);
+        }
+
+        UpdateStats();
+    }
+
+    private void UpdateStats()
+    {
+        var selected = AppState.Current.InstalledApps.Where(a => a.IsSelected).ToList();
+        ulong totalKb = 0;
+        foreach (var a in _visibleApps) totalKb += a.EstimatedSizeKb;
+
+        ulong selKb = 0;
+        foreach (var a in selected) selKb += a.EstimatedSizeKb;
+
+        StatsSubtitle.Text =
+            $"{_visibleApps.Count} shown ({AppState.Current.InstalledApps.Count} total, {AppEntry.FormatSizeKb(totalKb)})  •  " +
+            $"{selected.Count} selected ({AppEntry.FormatSizeKb(selKb)})  •  Scanned in {_lastScanMs} ms";
+    }
+
+    private void SetToolbarEnabled(bool enabled)
+    {
+        UninstallBtn.IsEnabled = enabled;
+        QuietUninstallBtn.IsEnabled = enabled;
+        ScanLeftoversBtn.IsEnabled = enabled;
+        RefreshBtn.IsEnabled = enabled;
+    }
+
+    private void ShowBanner(InfoBarSeverity severity, string title, string message)
+    {
+        StatusInfoBar.Severity = severity;
+        StatusInfoBar.Title = title;
+        StatusInfoBar.Message = message;
+        StatusInfoBar.IsOpen = true;
+    }
+
+    private void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (!IsLoaded) return;
+        ApplyFilterAndSort();
+    }
+
+    private void FilterCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!IsLoaded) return;
+        ApplyFilterAndSort();
+    }
+
+    private void VisibilityToggle_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!IsLoaded) return;
+        var s = AppState.Current.Settings;
+        s.ShowSystemComponents = ShowSystemCheck.IsChecked == true;
+        s.ShowProtectedApps = ShowProtectedCheck.IsChecked == true;
+        s.ShowUpdates = ShowUpdatesCheck.IsChecked == true;
+        AppState.Current.SaveSettings();
+        ApplyFilterAndSort();
+    }
+
+    private void ItemCheckBox_Click(object sender, RoutedEventArgs e) => UpdateStats();
+
+    private void AppsListView_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (AppsListView.SelectedItem is not AppEntry app)
+        {
+            DetailEmptyText.Visibility = Visibility.Visible;
+            DetailContent.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        DetailEmptyText.Visibility = Visibility.Collapsed;
+        DetailContent.Visibility = Visibility.Visible;
+
+        DetailName.Text = app.DisplayName;
+        DetailPublisher.Text = string.IsNullOrWhiteSpace(app.Publisher) ? "Unknown publisher" : app.Publisher;
+        DetailVersion.Text = string.IsNullOrWhiteSpace(app.DisplayVersion) ? "—" : app.DisplayVersion;
+        DetailTypeArch.Text = $"{app.KindLabel} ({app.Architecture})";
+        DetailSize.Text = app.FormattedSize;
+        DetailDate.Text = string.IsNullOrWhiteSpace(app.InstallDate) ? "—" : app.InstallDate;
+        DetailSource.Text = app.SourceFactory + (app.IsProtected ? " • Protected" : "");
+        DetailInstallLocation.Text = string.IsNullOrWhiteSpace(app.InstallLocation) ? "—" : app.InstallLocation;
+        DetailRegistryPath.Text = string.IsNullOrWhiteSpace(app.RegistryPath) ? "—" : app.RegistryPath;
+        DetailUninstallString.Text = string.IsNullOrWhiteSpace(app.UninstallString) ? "—" : app.UninstallString;
+        DetailQuietString.Text = string.IsNullOrWhiteSpace(app.QuietUninstallString) ? "Not available" : app.QuietUninstallString;
+    }
+
+    private List<AppEntry> GetSelectedAppsOrFocused()
+    {
+        var checkedApps = AppState.Current.InstalledApps.Where(a => a.IsSelected).ToList();
+        if (checkedApps.Count > 0) return checkedApps;
+        if (AppsListView.SelectedItem is AppEntry focused) return new List<AppEntry> { focused };
+        return new List<AppEntry>();
+    }
+
+    private async void UninstallSelected_Click(object sender, RoutedEventArgs e)
+    {
+        await RunBulkUninstallFlowAsync(forceQuietDefault: false);
+    }
+
+    private async void QuietUninstallSelected_Click(object sender, RoutedEventArgs e)
+    {
+        await RunBulkUninstallFlowAsync(forceQuietDefault: true);
+    }
+
+    private async Task RunBulkUninstallFlowAsync(bool forceQuietDefault)
+    {
+        if (_isBusy) return;
+        var targets = GetSelectedAppsOrFocused();
+        if (targets.Count == 0)
+        {
+            ShowBanner(InfoBarSeverity.Informational, "No Selection", "Check one or more applications to uninstall.");
+            return;
+        }
+
+        var settings = AppState.Current.Settings;
+        var quietCheck = new CheckBox { Content = "Prefer quiet (silent) uninstallers where supported", IsChecked = forceQuietDefault || settings.PreferQuietUninstall };
+        var retryCheck = new CheckBox { Content = "Retry interactively if quiet uninstaller fails", IsChecked = settings.RetryFailedQuiet };
+        var restoreCheck = new CheckBox { Content = "Create Windows System Restore Point before starting", IsChecked = settings.CreateRestorePoint };
+        var leftoverCheck = new CheckBox { Content = "Automatically scan for leftovers after uninstallation", IsChecked = settings.AutoScanLeftovers };
+        var simCheck = new CheckBox { Content = "Simulate only (dry run — make no changes)", IsChecked = settings.SimulateOnly };
+
+        var appListPreview = string.Join(Environment.NewLine, targets.Take(8).Select(a => $"• {a.DisplayName} ({a.KindLabel})"));
+        if (targets.Count > 8) appListPreview += $"{Environment.NewLine}… and {targets.Count - 8} more.";
+
+        var panel = new StackPanel { Spacing = 8 };
+        panel.Children.Add(new TextBlock { Text = $"Ready to uninstall {targets.Count} application(s):", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+        panel.Children.Add(new TextBlock { Text = appListPreview, TextWrapping = TextWrapping.Wrap });
+        panel.Children.Add(quietCheck);
+        panel.Children.Add(retryCheck);
+        panel.Children.Add(restoreCheck);
+        panel.Children.Add(leftoverCheck);
+        panel.Children.Add(simCheck);
+
+        var confirm = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = forceQuietDefault ? "Confirm Quiet Bulk Uninstall" : "Confirm Bulk Uninstall",
+            Content = panel,
+            PrimaryButtonText = "Start Uninstall",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Primary
+        };
+
+        if (await confirm.ShowAsync() != ContentDialogResult.Primary)
+        {
+            return;
+        }
+
+        _isBusy = true;
+        SetToolbarEnabled(false);
+        UninstallProgressBanner.Visibility = Visibility.Visible;
+        UninstallProgressBar.Maximum = targets.Count;
+        UninstallProgressBar.Value = 0;
+
+        bool preferQuiet = quietCheck.IsChecked == true;
+        bool retryQuiet = retryCheck.IsChecked == true;
+        bool createRestore = restoreCheck.IsChecked == true;
+        bool autoScanLeftovers = leftoverCheck.IsChecked == true;
+        bool simulate = simCheck.IsChecked == true;
+
+        var results = new List<UninstallResult>();
+
+        try
+        {
+            if (createRestore && !simulate)
+            {
+                UninstallProgressText.Text = "Creating Windows System Restore Point...";
+                try
+                {
+                    await Task.Run(() => RustCoreBridge.CreateRestorePoint($"Bulk Crap Uninstaller ({targets.Count} apps)"));
+                }
+                catch (Exception ex)
+                {
+                    ShowBanner(InfoBarSeverity.Warning, "Restore Point Skipped", ex.Message);
+                }
+            }
+
+            for (int i = 0; i < targets.Count; i++)
+            {
+                var app = targets[i];
+                UninstallProgressText.Text = $"Uninstalling {app.DisplayName}...";
+                UninstallProgressCount.Text = $"{i + 1} / {targets.Count}";
+
+                var req = new UninstallRequest
+                {
+                    App = app,
+                    PreferQuiet = preferQuiet,
+                    RetryFailedQuiet = retryQuiet,
+                    AutoKillStuckQuiet = settings.AutoKillStuckQuiet,
+                    StuckTimeoutSeconds = settings.StuckTimeoutSeconds,
+                    Simulate = simulate
+                };
+
+                var res = await Task.Run(() => RustCoreBridge.UninstallApp(req));
+                results.Add(res);
+                UninstallProgressBar.Value = i + 1;
+            }
+
+            int okCount = results.Count(r => r.Status is UninstallStatus.Completed or UninstallStatus.RebootRequired);
+            int skipCount = results.Count(r => r.Status == UninstallStatus.Skipped);
+            int failCount = results.Count(r => r.Status == UninstallStatus.Failed);
+
+            // Refresh list after uninstall (unless simulating)
+            if (!simulate)
+            {
+                var refreshed = await Task.Run(() => RustCoreBridge.ScanApps(settings));
+                AppState.Current.InstalledApps = refreshed.Apps;
+                ApplyFilterAndSort();
+            }
+
+            // Automatically scan for leftovers for the uninstalled targets!
+            if (autoScanLeftovers)
+            {
+                UninstallProgressText.Text = "Scanning for leftover files, registry keys, and shortcuts...";
+                await ScanLeftoversForTargetsAsync(targets, $"Leftovers after uninstalling {targets.Count} app(s)");
+            }
+            else
+            {
+                var summary = new StringBuilder();
+                foreach (var r in results)
+                {
+                    summary.AppendLine($"• {r.AppName}: {r.Status} — {r.Message}");
+                }
+                ShowBanner(
+                    failCount > 0 ? InfoBarSeverity.Warning : InfoBarSeverity.Success,
+                    $"Uninstall Finished ({okCount} completed, {skipCount} skipped, {failCount} failed)",
+                    summary.ToString().Trim());
+            }
+        }
+        catch (Exception ex)
+        {
+            ShowBanner(InfoBarSeverity.Error, "Uninstall Error", ex.Message);
+        }
+        finally
+        {
+            UninstallProgressBanner.Visibility = Visibility.Collapsed;
+            SetToolbarEnabled(true);
+            _isBusy = false;
+        }
+    }
+
+    private async void ScanLeftoversSelected_Click(object sender, RoutedEventArgs e)
+    {
+        var targets = GetSelectedAppsOrFocused();
+        if (targets.Count == 0)
+        {
+            ShowBanner(InfoBarSeverity.Informational, "No Selection", "Select one or more applications to scan for leftovers.");
+            return;
+        }
+        await ScanLeftoversForTargetsAsync(targets, $"Leftovers scanned for {targets.Count} selected app(s)");
+    }
+
+    private async void ScanLeftoversSingle_Click(object sender, RoutedEventArgs e)
+    {
+        if (AppsListView.SelectedItem is not AppEntry app) return;
+        await ScanLeftoversForTargetsAsync(new List<AppEntry> { app }, $"Leftovers scanned for {app.DisplayName}");
+    }
+
+    private async Task ScanLeftoversForTargetsAsync(List<AppEntry> targets, string contextLabel)
+    {
+        LoadingOverlay.Visibility = Visibility.Visible;
+        LoadingText.Text = $"Scanning filesystem, registry, shortcuts, and startup for {targets.Count} app(s)...";
+        try
+        {
+            var req = new ScanLeftoversRequest
+            {
+                Targets = targets,
+                AllApps = AppState.Current.InstalledApps,
+                CustomProgramFiles = AppState.Current.Settings.CustomProgramFiles
+            };
+            var leftovers = await Task.Run(() => RustCoreBridge.ScanLeftovers(req));
+
+            var threshold = AppState.Current.Settings.DefaultJunkConfidenceThreshold;
+            foreach (var item in leftovers)
+            {
+                item.IsSelected = item.ConfidenceLevel >= threshold;
+            }
+
+            AppState.Current.DetectedLeftovers = leftovers;
+            AppState.Current.LeftoverContextSummary = contextLabel;
+            AppState.Current.RequestNavigateToLeftovers();
+        }
+        catch (Exception ex)
+        {
+            ShowBanner(InfoBarSeverity.Error, "Leftover Scan Failed", ex.Message);
+        }
+        finally
+        {
+            LoadingOverlay.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private async void ForceRemoveSelected_Click(object sender, RoutedEventArgs e)
+    {
+        var targets = GetSelectedAppsOrFocused().Where(a => !string.IsNullOrWhiteSpace(a.RegistryPath)).ToList();
+        if (targets.Count == 0)
+        {
+            ShowBanner(InfoBarSeverity.Informational, "No Registry Entries", "Selected items do not have Uninstall registry keys to remove.");
+            return;
+        }
+
+        var dlg = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = "Force Remove Registry Entries",
+            Content = $"Remove {targets.Count} Uninstall registry key(s) directly without running their uninstallers? Files will remain unless cleaned via Leftover Scanner.",
+            PrimaryButtonText = "Remove Entries",
+            CloseButtonText = "Cancel"
+        };
+        if (await dlg.ShowAsync() != ContentDialogResult.Primary) return;
+
+        int removed = 0;
+        var errors = new List<string>();
+        foreach (var app in targets)
+        {
+            try
+            {
+                await Task.Run(() => RustCoreBridge.ForceRemoveEntry(app));
+                removed++;
+            }
+            catch (Exception ex)
+            {
+                errors.Add($"{app.DisplayName}: {ex.Message}");
+            }
+        }
+
+        await ScanInstalledAppsAsync();
+        if (errors.Count > 0)
+        {
+            ShowBanner(InfoBarSeverity.Warning, $"Removed {removed}/{targets.Count} entries", string.Join(" | ", errors));
+        }
+        else
+        {
+            ShowBanner(InfoBarSeverity.Success, "Registry Entries Removed", $"Successfully removed {removed} uninstaller entry(s).");
+        }
+    }
+
+    private async void Refresh_Click(object sender, RoutedEventArgs e) => await ScanInstalledAppsAsync();
+
+    private void SelectAllVisible_Click(object sender, RoutedEventArgs e)
+    {
+        foreach (var app in _visibleApps) app.IsSelected = true;
+        UpdateStats();
+    }
+
+    private void DeselectAll_Click(object sender, RoutedEventArgs e)
+    {
+        foreach (var app in AppState.Current.InstalledApps) app.IsSelected = false;
+        UpdateStats();
+    }
+
+    private void InvertSelection_Click(object sender, RoutedEventArgs e)
+    {
+        foreach (var app in _visibleApps) app.IsSelected = !app.IsSelected;
+        UpdateStats();
+    }
+
+    private void OpenInstallFolder_Click(object sender, RoutedEventArgs e)
+    {
+        if (AppsListView.SelectedItem is not AppEntry app || string.IsNullOrWhiteSpace(app.InstallLocation)) return;
+        try
+        {
+            if (Directory.Exists(app.InstallLocation))
+            {
+                Process.Start(new ProcessStartInfo("explorer.exe", $"\"{app.InstallLocation}\"") { UseShellExecute = true });
+            }
+            else
+            {
+                ShowBanner(InfoBarSeverity.Warning, "Folder Not Found", $"Directory does not exist: {app.InstallLocation}");
+            }
+        }
+        catch (Exception ex)
+        {
+            ShowBanner(InfoBarSeverity.Error, "Cannot Open Folder", ex.Message);
+        }
+    }
+
+    private void CopyUninstallCommand_Click(object sender, RoutedEventArgs e)
+    {
+        if (AppsListView.SelectedItem is not AppEntry app) return;
+        var cmd = !string.IsNullOrWhiteSpace(app.QuietUninstallString) ? app.QuietUninstallString : app.UninstallString;
+        if (string.IsNullOrWhiteSpace(cmd)) return;
+
+        var pkg = new DataPackage();
+        pkg.SetText(cmd);
+        Clipboard.SetContent(pkg);
+        ShowBanner(InfoBarSeverity.Success, "Copied", "Uninstall command copied to clipboard.");
+    }
+
+    private async void ExportJson_Click(object sender, RoutedEventArgs e) => await ExportListAsync(ExportFormat.Json);
+    private async void ExportCsv_Click(object sender, RoutedEventArgs e) => await ExportListAsync(ExportFormat.Csv);
+
+    private async Task ExportListAsync(ExportFormat format)
+    {
+        try
+        {
+            var ext = format == ExportFormat.Json ? "json" : "csv";
+            var desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+            var outPath = Path.Combine(desktop, $"BCU_Apps_{DateTime.Now:yyyyMMdd_HHmmss}.{ext}");
+
+            var msg = await Task.Run(() => RustCoreBridge.ExportApps(new ExportAppsRequest
+            {
+                Apps = _visibleApps.ToList(),
+                OutputPath = outPath,
+                Format = format
+            }));
+            ShowBanner(InfoBarSeverity.Success, "Export Complete", msg);
+        }
+        catch (Exception ex)
+        {
+            ShowBanner(InfoBarSeverity.Error, "Export Failed", ex.Message);
+        }
+    }
+}
