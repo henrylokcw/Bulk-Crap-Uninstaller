@@ -1,0 +1,14 @@
+[package]
+name = "eu-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Standalone command-line interface for EasyUninstaller"
+
+[[bin]]
+name = "easyuninstaller-cli"
+path = "src/main.rs"
+
+[dependencies]
+eu-core = { path = "../eu-core" }
+serde_json.workspace = true

@@ -1,0 +1,16 @@
+[package]
+name = "eu-ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "C-ABI DLL bridge exposing eu-core to EasyUninstaller desktop UI"
+
+[lib]
+name = "eu_core"
+crate-type = ["cdylib"]
+doctest = false
+
+[dependencies]
+eu-core = { path = "../eu-core" }
+serde.workspace = true
+serde_json.workspace = true

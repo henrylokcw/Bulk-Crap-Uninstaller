@@ -1,4 +1,4 @@
-name: Build & Release Windows EXE (Rust + WinUI 3)
+name: Build & Release EasyUninstaller (win-x64)
 
 on:
   push:
@@ -20,7 +20,7 @@ permissions:
 
 jobs:
   build-windows:
-    name: Build Rust Core, WinUI 3 App & Installer (win-x64)
+    name: Build EasyUninstaller App, CLI & Setup Installer (win-x64)
     runs-on: windows-latest
 
     steps:
@@ -39,7 +39,7 @@ jobs:
             if ($cargo -match 'version\s*=\s*"([^"]+)"') {
               $ver = $Matches[1]
             } else {
-              $ver = "0.1.0"
+              $ver = "0.4.0"
             }
             $tag = "v$ver"
           }
@@ -60,23 +60,23 @@ jobs:
         with:
           dotnet-version: '8.0.x'
 
-      - name: Test Rust core & FFI on Windows
+      - name: Test core engine & FFI on Windows
         run: cargo test --workspace
 
-      - name: Build Rust core DLL and CLI (Release)
+      - name: Build core DLL and CLI (Release)
         run: cargo build --workspace --release
 
-      - name: Verify Rust build outputs
+      - name: Verify core build outputs
         shell: pwsh
         run: |
-          if (-not (Test-Path "target\release\bcu_core.dll")) { throw "Missing bcu_core.dll" }
-          if (-not (Test-Path "target\release\bcu-cli.exe")) { throw "Missing bcu-cli.exe" }
-          Get-Item target\release\bcu_core.dll, target\release\bcu-cli.exe | Format-Table Name, Length
+          if (-not (Test-Path "target\release\eu_core.dll")) { throw "Missing eu_core.dll" }
+          if (-not (Test-Path "target\release\easyuninstaller-cli.exe")) { throw "Missing easyuninstaller-cli.exe" }
+          Get-Item target\release\eu_core.dll, target\release\easyuninstaller-cli.exe | Format-Table Name, Length
 
-      - name: Publish WinUI 3 desktop application (win-x64 fully self-contained)
+      - name: Publish EasyUninstaller WinUI 3 app (win-x64 fully self-contained)
         shell: pwsh
         run: |
-          dotnet publish ui\BulkCrapUninstaller.WinUI\BulkCrapUninstaller.WinUI.csproj `
+          dotnet publish ui\EasyUninstaller.WinUI\EasyUninstaller.WinUI.csproj `
             -c Release `
             -r win-x64 `
             --self-contained true `
@@ -85,16 +85,16 @@ jobs:
             -p:WindowsPackageType=None `
             -p:WindowsAppSDKSelfContained=true `
             -p:Version=${{ steps.version.outputs.version }} `
-            -o dist\BulkCrapUninstaller-win-x64
+            -o dist\EasyUninstaller-win-x64
 
       - name: Bundle VC++ runtime, verify self-contained .NET & stage portable ZIP
         shell: pwsh
         run: |
-          $outDir = "dist\BulkCrapUninstaller-win-x64"
+          $outDir = "dist\EasyUninstaller-win-x64"
           $ver = "${{ steps.version.outputs.version }}"
 
-          Copy-Item target\release\bcu_core.dll $outDir\ -Force
-          Copy-Item target\release\bcu-cli.exe $outDir\ -Force
+          Copy-Item target\release\eu_core.dll $outDir\ -Force
+          Copy-Item target\release\easyuninstaller-cli.exe $outDir\ -Force
           Copy-Item Licence.txt $outDir\ -Force
           Copy-Item NOTICE $outDir\ -Force
 
@@ -106,16 +106,16 @@ jobs:
             }
           }
 
-          # Verify fully self-contained .NET 8 + Windows App SDK output (no external .NET prompt!)
-          foreach ($req in @("BulkCrapUninstaller.exe", "bcu_core.dll", "coreclr.dll", "hostfxr.dll", "hostpolicy.dll", "Microsoft.WindowsAppRuntime.dll")) {
+          # Verify fully self-contained .NET 8 + Windows App SDK output (no external .NET prompt)
+          foreach ($req in @("EasyUninstaller.exe", "eu_core.dll", "coreclr.dll", "hostfxr.dll", "hostpolicy.dll", "Microsoft.WindowsAppRuntime.dll")) {
             if (-not (Test-Path (Join-Path $outDir $req))) {
               throw "Missing required self-contained runtime file: $req"
             }
           }
 
-          $rcPath = Join-Path $outDir "BulkCrapUninstaller.runtimeconfig.json"
+          $rcPath = Join-Path $outDir "EasyUninstaller.runtimeconfig.json"
           $rcText = Get-Content $rcPath -Raw
-          Write-Host "=== BulkCrapUninstaller.runtimeconfig.json ==="
+          Write-Host "=== EasyUninstaller.runtimeconfig.json ==="
           Write-Host $rcText
           if ($rcText -notmatch '"includedFrameworks"') {
             throw "runtimeconfig.json is NOT self-contained (missing includedFrameworks)!"
@@ -123,23 +123,24 @@ jobs:
 
           # Add portable usage note
           @(
-            "Bulk Crap Uninstaller v$ver (Portable x64)"
-            "=========================================="
-            "IMPORTANT: Extract ALL files from this ZIP into a folder before running BulkCrapUninstaller.exe."
-            "Do NOT double-click BulkCrapUninstaller.exe directly from inside the ZIP preview, or Windows"
+            "EasyUninstaller v$ver (Portable x64)"
+            "====================================="
+            "IMPORTANT: Extract ALL files from this ZIP into a folder before running EasyUninstaller.exe."
+            "Do NOT double-click EasyUninstaller.exe directly from inside the ZIP preview, or Windows"
             "will not see the bundled .NET 8 and Windows App SDK DLLs (hostfxr.dll / coreclr.dll)."
             ""
-            "For an easy one-click install, download BulkCrapUninstaller-v$ver-Setup-x64.exe from Releases."
+            "For an easy one-click install with automatic admin setup (no repeated UAC prompts),"
+            "download EasyUninstaller-v$ver-Setup-x64.exe from Releases."
           ) | Set-Content (Join-Path $outDir "README-PORTABLE.txt") -Encoding UTF8
 
-          # Smoke-test the pure-Rust CLI binary on Windows runner
-          & (Join-Path $outDir "bcu-cli.exe") --help
-          & (Join-Path $outDir "bcu-cli.exe") list | Select-Object -First 15
+          # Smoke-test the CLI binary on Windows runner
+          & (Join-Path $outDir "easyuninstaller-cli.exe") --help
+          & (Join-Path $outDir "easyuninstaller-cli.exe") list | Select-Object -First 15
 
-          $zipPath = "dist\BulkCrapUninstaller-v$ver-win-x64-portable.zip"
+          $zipPath = "dist\EasyUninstaller-v$ver-win-x64-portable.zip"
           Compress-Archive -Path "$outDir\*" -DestinationPath $zipPath -Force
-          Copy-Item target\release\bcu-cli.exe "dist\bcu-cli-v$ver-win-x64.exe" -Force
-          Get-Item (Join-Path $outDir "BulkCrapUninstaller.exe"), $zipPath, "dist\bcu-cli-v$ver-win-x64.exe" | Format-Table Name, Length
+          Copy-Item target\release\easyuninstaller-cli.exe "dist\easyuninstaller-cli-v$ver-win-x64.exe" -Force
+          Get-Item (Join-Path $outDir "EasyUninstaller.exe"), $zipPath, "dist\easyuninstaller-cli-v$ver-win-x64.exe" | Format-Table Name, Length
 
       - name: Build Windows Setup Installer EXE (Inno Setup 6)
         shell: pwsh
@@ -155,8 +156,8 @@ jobs:
               $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
             }
           }
-          & $iscc "/DInputDir=..\dist\BulkCrapUninstaller-win-x64" "/DOutputDir=..\dist\installer" "/DMyAppVersion=$ver" installer\BcuSetup.iss
-          $setupExe = "dist\installer\BulkCrapUninstaller-v$ver-Setup-x64.exe"
+          & $iscc "/DInputDir=..\dist\EasyUninstaller-win-x64" "/DOutputDir=..\dist\installer" "/DMyAppVersion=$ver" installer\EasyUninstallerSetup.iss
+          $setupExe = "dist\installer\EasyUninstaller-v$ver-Setup-x64.exe"
           if (-not (Test-Path $setupExe)) {
             throw "Missing $setupExe!"
           }
@@ -165,22 +166,22 @@ jobs:
       - name: Upload Windows Setup Installer EXE artifact
         uses: actions/upload-artifact@v4
         with:
-          name: BulkCrapUninstaller-v${{ steps.version.outputs.version }}-Setup-x64-exe
-          path: dist\installer\BulkCrapUninstaller-v${{ steps.version.outputs.version }}-Setup-x64.exe
+          name: EasyUninstaller-v${{ steps.version.outputs.version }}-Setup-x64-exe
+          path: dist\installer\EasyUninstaller-v${{ steps.version.outputs.version }}-Setup-x64.exe
           retention-days: 30
 
       - name: Upload portable ZIP artifact
         uses: actions/upload-artifact@v4
         with:
-          name: BulkCrapUninstaller-v${{ steps.version.outputs.version }}-win-x64-portable-zip
-          path: dist\BulkCrapUninstaller-v${{ steps.version.outputs.version }}-win-x64-portable.zip
+          name: EasyUninstaller-v${{ steps.version.outputs.version }}-win-x64-portable-zip
+          path: dist\EasyUninstaller-v${{ steps.version.outputs.version }}-win-x64-portable.zip
           retention-days: 30
 
-      - name: Upload standalone Rust CLI EXE
+      - name: Upload standalone CLI EXE
         uses: actions/upload-artifact@v4
         with:
-          name: bcu-cli-v${{ steps.version.outputs.version }}-win-x64-exe
-          path: dist\bcu-cli-v${{ steps.version.outputs.version }}-win-x64.exe
+          name: easyuninstaller-cli-v${{ steps.version.outputs.version }}-win-x64-exe
+          path: dist\easyuninstaller-cli-v${{ steps.version.outputs.version }}-win-x64.exe
           retention-days: 30
 
       - name: Publish GitHub Release for version
@@ -195,25 +196,28 @@ jobs:
         run: |
           $ver = "${{ steps.version.outputs.version }}"
           $tag = "${{ steps.version.outputs.tag }}"
-          $setupExe = "dist\installer\BulkCrapUninstaller-v$ver-Setup-x64.exe"
-          $zipPath = "dist\BulkCrapUninstaller-v$ver-win-x64-portable.zip"
-          $cliExe = "dist\bcu-cli-v$ver-win-x64.exe"
+          $setupExe = "dist\installer\EasyUninstaller-v$ver-Setup-x64.exe"
+          $zipPath = "dist\EasyUninstaller-v$ver-win-x64-portable.zip"
+          $cliExe = "dist\easyuninstaller-cli-v$ver-win-x64.exe"
 
           $notesFile = "dist\release-notes.md"
           @(
-            "## Bulk Crap Uninstaller $tag (Rust Core + WinUI 3)"
+            "## EasyUninstaller $tag"
             ""
             "Self-contained Windows 10/11 (x64) release — **no separate .NET Runtime or Windows App SDK installation required**."
             ""
             "### Downloads"
-            "- **Windows Setup Installer (Recommended)**: ``BulkCrapUninstaller-v$ver-Setup-x64.exe`` — one-click installer with Start Menu & optional Desktop shortcut."
-            "- **Portable ZIP**: ``BulkCrapUninstaller-v$ver-win-x64-portable.zip`` — extract the entire ZIP to a folder before running ``BulkCrapUninstaller.exe``."
-            "- **Standalone Rust CLI**: ``bcu-cli-v$ver-win-x64.exe`` — pure Rust command-line tool."
+            "- **Windows Setup Installer (Recommended)**: ``EasyUninstaller-v$ver-Setup-x64.exe`` — installs to ``Program Files\EasyUninstaller`` with Start Menu shortcut, optional no-UAC admin launch setup, and automatic upgrade from earlier releases."
+            "- **Portable ZIP**: ``EasyUninstaller-v$ver-win-x64-portable.zip`` — extract the entire ZIP to a folder before running ``EasyUninstaller.exe``."
+            "- **Standalone CLI**: ``easyuninstaller-cli-v$ver-win-x64.exe`` — command-line tool for scripting and automation."
             ""
-            "### Highlights"
-            "- Rust uninstaller & discovery engine (Registry, Microsoft Store, Steam, Scoop, Chocolatey, Windows Features, Windows Updates, Orphaned Program Files)."
-            "- Sift4 confidence-scored leftover detection (Filesystem, Registry/VirtualStore/AppCompat/UserAssist/Firewall, Shortcuts, Startup, Program Files Orphans) and safe Recycle Bin / ``.reg`` backup deletion."
-            "- Native Windows 11 WinUI 3 UI with **Follow System**, **Light**, and **Dark** theme settings."
+            "### What's New in $tag"
+            "- Rebranded to **EasyUninstaller** with a clean Windows 11 Fluent icon and streamlined title bar."
+            "- **No repeated UAC prompts**: Setup can grant administrator launch permissions once during installation."
+            "- **Responsive narrow-window layout**: Application Details automatically stacks cleanly below the list when the window is narrow."
+            "- **Dynamic Leftovers tab**: Appears automatically after uninstalling apps (or when scanning for Program Files orphans) so the sidebar stays clean."
+            "- **Task Manager Startup parity**: Shows all Registry, Startup folder, and Microsoft Store / Packaged startup apps with live Enable/Disable toggles synced with Task Manager."
+            "- **In-app Updates & File Lock Detection**: Check for updates in Settings, inspect processes locking stubborn leftover files, and seamlessly upgrade from v0.3.0."
           ) | Set-Content $notesFile -Encoding UTF8
 
           $exists = $false
@@ -226,7 +230,7 @@ jobs:
           } else {
             Write-Host "Creating GitHub Release $tag..."
             gh release create $tag $setupExe $zipPath $cliExe `
-              --title "Bulk Crap Uninstaller $tag (Rust + WinUI 3)" `
+              --title "EasyUninstaller $tag" `
               --notes-file $notesFile `
               --target "${{ github.sha }}"
           }
