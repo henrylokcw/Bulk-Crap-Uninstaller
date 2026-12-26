@@ -1,54 +1,236 @@
-name: CI
+name: Build & Release EasyUninstaller (win-x64)
 
-on: 
+on:
   push:
     branches:
-    - master
+      - '**'
+    tags:
+      - 'v*'
   pull_request:
+  workflow_dispatch:
+    inputs:
+      create_release:
+        description: 'Create or update GitHub Release for current Cargo.toml version'
+        required: false
+        type: boolean
+        default: true
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
-
-  build:
-    runs-on: windows-2022
+  build-windows:
+    name: Build EasyUninstaller App, CLI & Setup Installer (win-x64)
+    runs-on: windows-latest
 
     steps:
-    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-    
-    - uses: microsoft/setup-msbuild@6fb02220983dee41ce7ae257b6f4d8f9bf5ed4ce # v2
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-    - name: Restore
-      run: msbuild source\BulkCrapUninstaller.sln /t:Restore /p:Configuration=Release /p:Platform="Any CPU" /verbosity:minimal
-    
-    - name: Build
-      run: >
-           msbuild source\BulkCrapUninstaller.sln /t:Publish /p:Configuration=Release /p:Platform="Any CPU" /verbosity:minimal
-           /p:filealignment=512 /p:DeployOnBuild=true /p:PublishSingleFile=False /p:SelfContained=False /p:PublishReadyToRun=false /p:PublishTrimmed=False
-           /p:PublishProtocol=FileSystem /p:PublishDir="${{ github.workspace }}\bin\publish"
+      - name: Determine release version
+        id: version
+        shell: pwsh
+        run: |
+          if ("${{ github.ref_type }}" -eq "tag" -and "${{ github.ref_name }}" -like "v*") {
+            $tag = "${{ github.ref_name }}"
+            $ver = $tag.TrimStart("v")
+          } else {
+            $cargo = Get-Content Cargo.toml -Raw
+            if ($cargo -match 'version\s*=\s*"([^"]+)"') {
+              $ver = $Matches[1]
+            } else {
+              $ver = "0.4.0"
+            }
+            $tag = "v$ver"
+          }
+          echo "version=$ver" >> $env:GITHUB_OUTPUT
+          echo "tag=$tag" >> $env:GITHUB_OUTPUT
+          Write-Host "Resolved version=$ver tag=$tag"
 
-    - name: Build launcher
-      run: >
-           msbuild "source\BCU-launcher\BCU-launcher.vcxproj" /t:Build /p:Configuration=Release /p:Platform=Win32 /m /verbosity:minimal
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
 
-    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-      with:
-        name: ${{ github.event.repository.name }}_${{ github.sha }}
-        path: bin\publish
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
 
-    - name: Test
-      run: >
-           dotnet test source\BulkCrapUninstallerTests\BulkCrapUninstallerTests.csproj
-           --configuration Release
-           --no-restore
-           --logger "trx;LogFileName=BulkCrapUninstallerTests.trx"
-           --results-directory "${{ github.workspace }}\TestResults"
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
 
-    - name: Upload test results
-      if: always()
-      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-      with:
-        name: windows-test-results_${{ github.sha }}
-        path: TestResults\*.trx
-        if-no-files-found: warn
+      - name: Test core engine & FFI on Windows
+        run: cargo test --workspace
+
+      - name: Build core DLL and CLI (Release)
+        run: cargo build --workspace --release
+
+      - name: Verify core build outputs
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "target\release\eu_core.dll")) { throw "Missing eu_core.dll" }
+          if (-not (Test-Path "target\release\easyuninstaller-cli.exe")) { throw "Missing easyuninstaller-cli.exe" }
+          Get-Item target\release\eu_core.dll, target\release\easyuninstaller-cli.exe | Format-Table Name, Length
+
+      - name: Publish EasyUninstaller WinUI 3 app (win-x64 fully self-contained)
+        shell: pwsh
+        run: |
+          dotnet publish ui\EasyUninstaller.WinUI\EasyUninstaller.WinUI.csproj `
+            -c Release `
+            -r win-x64 `
+            --self-contained true `
+            -p:Platform=x64 `
+            -p:SelfContained=true `
+            -p:WindowsPackageType=None `
+            -p:WindowsAppSDKSelfContained=true `
+            -p:Version=${{ steps.version.outputs.version }} `
+            -o dist\EasyUninstaller-win-x64
+
+      - name: Bundle VC++ runtime, verify self-contained .NET & stage portable ZIP
+        shell: pwsh
+        run: |
+          $outDir = "dist\EasyUninstaller-win-x64"
+          $ver = "${{ steps.version.outputs.version }}"
+
+          Copy-Item target\release\eu_core.dll $outDir\ -Force
+          Copy-Item target\release\easyuninstaller-cli.exe $outDir\ -Force
+          Copy-Item Licence.txt $outDir\ -Force
+          Copy-Item NOTICE $outDir\ -Force
+
+          # Bundle Visual C++ runtime DLLs so fresh Windows installs need zero external redistributables
+          foreach ($dll in @("vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll")) {
+            $src = Join-Path $env:SystemRoot "System32\$dll"
+            if ((Test-Path $src) -and -not (Test-Path (Join-Path $outDir $dll))) {
+              Copy-Item $src $outDir\ -Force
+            }
+          }
+
+          # Verify fully self-contained .NET 8 + Windows App SDK output (no external .NET prompt)
+          foreach ($req in @("EasyUninstaller.exe", "eu_core.dll", "coreclr.dll", "hostfxr.dll", "hostpolicy.dll", "Microsoft.WindowsAppRuntime.dll")) {
+            if (-not (Test-Path (Join-Path $outDir $req))) {
+              throw "Missing required self-contained runtime file: $req"
+            }
+          }
+
+          $rcPath = Join-Path $outDir "EasyUninstaller.runtimeconfig.json"
+          $rcText = Get-Content $rcPath -Raw
+          Write-Host "=== EasyUninstaller.runtimeconfig.json ==="
+          Write-Host $rcText
+          if ($rcText -notmatch '"includedFrameworks"') {
+            throw "runtimeconfig.json is NOT self-contained (missing includedFrameworks)!"
+          }
+
+          # Add portable usage note
+          @(
+            "EasyUninstaller v$ver (Portable x64)"
+            "====================================="
+            "IMPORTANT: Extract ALL files from this ZIP into a folder before running EasyUninstaller.exe."
+            "Do NOT double-click EasyUninstaller.exe directly from inside the ZIP preview, or Windows"
+            "will not see the bundled .NET 8 and Windows App SDK DLLs (hostfxr.dll / coreclr.dll)."
+            ""
+            "For an easy one-click install with automatic admin setup (no repeated UAC prompts),"
+            "download EasyUninstaller-v$ver-Setup-x64.exe from Releases."
+          ) | Set-Content (Join-Path $outDir "README-PORTABLE.txt") -Encoding UTF8
+
+          # Smoke-test the CLI binary on Windows runner
+          & (Join-Path $outDir "easyuninstaller-cli.exe") --help
+          & (Join-Path $outDir "easyuninstaller-cli.exe") list | Select-Object -First 15
+
+          $zipPath = "dist\EasyUninstaller-v$ver-win-x64-portable.zip"
+          Compress-Archive -Path "$outDir\*" -DestinationPath $zipPath -Force
+          Copy-Item target\release\easyuninstaller-cli.exe "dist\easyuninstaller-cli-v$ver-win-x64.exe" -Force
+          Get-Item (Join-Path $outDir "EasyUninstaller.exe"), $zipPath, "dist\easyuninstaller-cli-v$ver-win-x64.exe" | Format-Table Name, Length
+
+      - name: Build Windows Setup Installer EXE (Inno Setup 6)
+        shell: pwsh
+        run: |
+          $ver = "${{ steps.version.outputs.version }}"
+          $iscc = Get-Command iscc.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
+          if (-not $iscc) {
+            $defaultIscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+            if (Test-Path $defaultIscc) {
+              $iscc = $defaultIscc
+            } else {
+              choco install innosetup -y --no-progress
+              $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+            }
+          }
+          & $iscc "/DInputDir=..\dist\EasyUninstaller-win-x64" "/DOutputDir=..\dist\installer" "/DMyAppVersion=$ver" installer\EasyUninstallerSetup.iss
+          $setupExe = "dist\installer\EasyUninstaller-v$ver-Setup-x64.exe"
+          if (-not (Test-Path $setupExe)) {
+            throw "Missing $setupExe!"
+          }
+          Get-Item $setupExe | Format-Table Name, Length
+
+      - name: Upload Windows Setup Installer EXE artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: EasyUninstaller-v${{ steps.version.outputs.version }}-Setup-x64-exe
+          path: dist\installer\EasyUninstaller-v${{ steps.version.outputs.version }}-Setup-x64.exe
+          retention-days: 30
+
+      - name: Upload portable ZIP artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: EasyUninstaller-v${{ steps.version.outputs.version }}-win-x64-portable-zip
+          path: dist\EasyUninstaller-v${{ steps.version.outputs.version }}-win-x64-portable.zip
+          retention-days: 30
+
+      - name: Upload standalone CLI EXE
+        uses: actions/upload-artifact@v4
+        with:
+          name: easyuninstaller-cli-v${{ steps.version.outputs.version }}-win-x64-exe
+          path: dist\easyuninstaller-cli-v${{ steps.version.outputs.version }}-win-x64.exe
+          retention-days: 30
+
+      - name: Publish GitHub Release for version
+        if: >-
+          github.event_name != 'pull_request' &&
+          (startsWith(github.ref, 'refs/tags/v') ||
+           github.ref == 'refs/heads/master' ||
+           (github.event_name == 'workflow_dispatch' && inputs.create_release))
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ver = "${{ steps.version.outputs.version }}"
+          $tag = "${{ steps.version.outputs.tag }}"
+          $setupExe = "dist\installer\EasyUninstaller-v$ver-Setup-x64.exe"
+          $zipPath = "dist\EasyUninstaller-v$ver-win-x64-portable.zip"
+          $cliExe = "dist\easyuninstaller-cli-v$ver-win-x64.exe"
+
+          $notesFile = "dist\release-notes.md"
+          @(
+            "## EasyUninstaller $tag"
+            ""
+            "Self-contained Windows 10/11 (x64) release — **no separate .NET Runtime or Windows App SDK installation required**."
+            ""
+            "### Downloads"
+            "- **Windows Setup Installer (Recommended)**: ``EasyUninstaller-v$ver-Setup-x64.exe`` — installs to ``Program Files\EasyUninstaller`` with Start Menu shortcut, optional no-UAC admin launch setup, and automatic upgrade from earlier releases."
+            "- **Portable ZIP**: ``EasyUninstaller-v$ver-win-x64-portable.zip`` — extract the entire ZIP to a folder before running ``EasyUninstaller.exe``."
+            "- **Standalone CLI**: ``easyuninstaller-cli-v$ver-win-x64.exe`` — command-line tool for scripting and automation."
+            ""
+            "### What's New in $tag"
+            "- Rebranded to **EasyUninstaller** with a clean Windows 11 Fluent icon and streamlined title bar."
+            "- **No repeated UAC prompts**: Setup can grant administrator launch permissions once during installation."
+            "- **Responsive narrow-window layout**: Application Details automatically stacks cleanly below the list when the window is narrow."
+            "- **Dynamic Leftovers tab**: Appears automatically after uninstalling apps (or when scanning for Program Files orphans) so the sidebar stays clean."
+            "- **Task Manager Startup parity**: Shows all Registry, Startup folder, and Microsoft Store / Packaged startup apps with live Enable/Disable toggles synced with Task Manager."
+            "- **In-app Updates & File Lock Detection**: Check for updates in Settings, inspect processes locking stubborn leftover files, and seamlessly upgrade from v0.3.0."
+          ) | Set-Content $notesFile -Encoding UTF8
+
+          $exists = $false
+          gh release view $tag 2>$null
+          if ($LASTEXITCODE -eq 0) { $exists = $true }
+
+          if ($exists) {
+            Write-Host "Release $tag already exists — uploading updated assets with --clobber..."
+            gh release upload $tag $setupExe $zipPath $cliExe --clobber
+          } else {
+            Write-Host "Creating GitHub Release $tag..."
+            gh release create $tag $setupExe $zipPath $cliExe `
+              --title "EasyUninstaller $tag" `
+              --notes-file $notesFile `
+              --target "${{ github.sha }}"
+          }

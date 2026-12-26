@@ -1,68 +1,108 @@
-[![Donate](https://img.shields.io/badge/donate-paypal-brightgreen.svg)](http://klocmansoftware.weebly.com/donate.html)
-[![GitHub release](https://img.shields.io/github/release/klocman/Bulk-Crap-Uninstaller.svg)](https://github.com/Klocman/Bulk-Crap-Uninstaller/releases)
-[![license](https://img.shields.io/github/license/klocman/Bulk-Crap-Uninstaller.svg)](https://github.com/Klocman/Bulk-Crap-Uninstaller/blob/master/Licence.txt)
+<p align="center">
+  <img src="ui/EasyUninstaller.WinUI/Assets/AppIcon.png" alt="EasyUninstaller icon" width="96" height="96" />
+</p>
 
-### [:warning: Looking for maintainers :warning:](https://github.com/Klocman/Bulk-Crap-Uninstaller/discussions/289)
+<h1 align="center">EasyUninstaller</h1>
 
-# Bulk Crap Uninstaller
-Bulk Crap Uninstaller (or BCUninstaller) is a free (as in speech) program uninstaller. It excels at removing large amounts of applications with minimal user input. It can clean up leftovers, detect orphaned applications, run uninstallers according to premade lists, and much more! Even though BCU was made with IT pros in mind, it can be used by anyone with a basic understanding of how applications are installed/uninstalled in Windows.
+<p align="center">
+  A fast, clean Windows 10/11 bulk uninstaller, leftover cleaner, and startup manager with a native WinUI 3 interface.
+</p>
 
-BCU is fully compatible with Windows Store Apps, Steam, Windows Features and has special support for many uninstalling systems (NSIS, InnoSetup, Msiexec, and many other). Check below for a full list of functions.
+<p align="center">
+  <a href="https://github.com/henrylokcw/EasyUninstaller/releases/latest">
+    <img src="https://img.shields.io/github/v/release/henrylokcw/EasyUninstaller?label=Download&color=0078D4" alt="Latest Release" />
+  </a>
+  <a href="https://github.com/henrylokcw/EasyUninstaller/actions">
+    <img src="https://img.shields.io/github/actions/workflow/status/henrylokcw/EasyUninstaller/ci.yaml?label=Windows%20Build" alt="Windows Build Status" />
+  </a>
+  <a href="Licence.txt">
+    <img src="https://img.shields.io/github/license/henrylokcw/EasyUninstaller" alt="License" />
+  </a>
+  <img src="https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011%20(x64)-0078D4" alt="Platform Windows 10/11 x64" />
+</p>
 
-Bulk Crap Uninstaller is licensed under Apache 2.0 open source license, and can be used in both private and commercial settings for free and with no obligations, as long as no conditions of the license are broken.
+---
 
-[Visit the official homepage](https://www.bcuninstaller.com/) to see the full list of quirks and features!
+## Download & Install
 
-[Read the online documentation](https://htmlpreview.github.io/?https://github.com/Klocman/Bulk-Crap-Uninstaller/blob/master/doc/BCU_manual.html) if you have any questions or issues (the help file included with all releases). If you didn't find an answer to your question, feel free to [open a new issue](https://github.com/Klocman/Bulk-Crap-Uninstaller/issues/new).
+Get the latest self-contained Windows x64 build from [**GitHub Releases**](https://github.com/henrylokcw/EasyUninstaller/releases/latest) — **no separate .NET Runtime or Windows App SDK installation is required**.
 
-## Download
-You can get the latest version from the releases page. Alternatively you can download it from one of these hosts:
-- [Download from dAppCDN](https://dappcdn.com/download/utilities/bulk-crap-uninstaller)
-- [Download from SourceForge](https://sourceforge.net/projects/bulk-crap-uninstaller/)
-- [Download from FossHub](https://www.fosshub.com/Bulk-Crap-Uninstaller.html)
+| Package | File | Description |
+| :--- | :--- | :--- |
+| **Setup Installer** *(Recommended)* | `EasyUninstaller-vX.Y.Z-Setup-x64.exe` | Installs to `Program Files\EasyUninstaller` with Start Menu shortcut and optional one-time admin setup (no UAC prompt on every launch). |
+| **Portable Archive** | `EasyUninstaller-vX.Y.Z-win-x64-portable.zip` | Extract all files to a folder before running `EasyUninstaller.exe`. |
+| **Command-Line Tool** | `easyuninstaller-cli-vX.Y.Z-win-x64.exe` | Standalone CLI for listing apps, uninstalling, scanning leftovers, and managing startup entries. |
 
-#### What are the different variants?
-- Setup - Installs BCU as a normal application. If your system is missing the required .NET runtime, it is automatically installed as well.
-- Portable - Self-contained version that does not require the .NET runtime to run. It includes a runtime which is why the file size is so large.
-- net - Stand-alone portable version that requires the .NET runtime to be installed. Much smaller file size than the full Portable version.
+---
 
-#### Nightly builds
-If you want to get the latest features and fixes as soon as they are available, you can download a nightly build from the [actions page](https://github.com/Klocman/Bulk-Crap-Uninstaller/actions/workflows/ci.yaml).
+## Key Features
 
-## System requirements
-#### BCUninstaller v6
-- Earliest supported OS: Windows 10 (may work on Windows 7)
-- Requirements: .NET 8 desktop runtime (not needed for portable)
+- **Unified App Discovery with Real Icons**
+  Lists installed software across Windows Registry (64-bit & 32-bit), Microsoft Store / MSIX packages, Steam libraries, Scoop, Chocolatey, Windows Optional Features, Windows Updates, and portable or orphaned `Program Files` folders.
+- **Bulk & Quiet Uninstallation**
+  Select multiple apps and uninstall them in one batch. Automatically detects MSI, Inno Setup, NSIS, InstallShield, SdbInst, Store, Steam, Scoop, Chocolatey, and PowerShell uninstallers, running silent uninstalls where supported with automatic interactive fallback and optional Windows System Restore points.
+- **On-Demand Leftover & Orphan Cleanup**
+  After uninstalling apps (or scanning for orphaned `Program Files` folders), the **Leftovers** tab appears automatically to help you review and clean remaining files, `AppData`/`ProgramData` folders, registry keys, broken shortcuts, and startup entries. Items are scored by safety confidence, sent to the Recycle Bin by default, and backed up as `.reg` files before registry removal.
+- **Locked File Process Inspector**
+  If a leftover file or folder can't be deleted because another program is holding it open, EasyUninstaller identifies the exact locking process(es) via Windows Restart Manager so you can close them and retry deletion in place.
+- **Startup Manager (Synced with Task Manager)**
+  Shows all Windows startup apps — Registry `Run`/`RunOnce`, Startup folders, and Microsoft Store / Packaged startup tasks — with real app icons and live **Enable / Disable** toggles synced directly with Windows Task Manager.
+- **Native Windows 11 Design**
+  - Fluent WinUI 3 UI with Mica backdrop and responsive layout for both wide and narrow windows.
+  - **Follow System**, **Light**, and **Dark** themes in Settings.
+  - **One-time admin permission setup**: Optionally grant elevated launch permission during installation so you don't have to click through UAC every time you open the app.
+  - **Built-in Updater & Self-Uninstaller**: Check for and install new GitHub Releases or uninstall EasyUninstaller directly from Settings.
 
-To get this version download the latest release from the links below.
+---
 
-_*Note: Since none of the supported systems have x86 versions, v6 releases no longer include an x86 build. If you need one you can still compile it yourself, or you can use the AnyCPU build instead._
+## CLI Usage
 
-#### BCUninstaller v5
-- Earliest supported OS: Windows 7 SP1 with all Platform Updates (KB2670838, KB2533623, etc.)
-- Requirements: .NET 6 desktop runtime (not needed for portable)
+`easyuninstaller-cli.exe` provides quick terminal access to the core engine:
 
-If you get a DLL error on startup then try running Windows Update. If you get a framework error, install .NET6 either manually or through Windows Update.
+```powershell
+# List detected applications
+easyuninstaller-cli.exe list
 
-To get this version download the [latest available 5.x release](https://github.com/Klocman/Bulk-Crap-Uninstaller/releases/tag/v5.9).
+# Scan for orphaned Program Files folders
+easyuninstaller-cli.exe orphans
 
-_*Note: The Portable version does not require the .NET6 runtime to be installed, since it is included (that's why the portable version is so large)._
+# List Windows startup entries
+easyuninstaller-cli.exe startup
+```
 
-#### BCUninstaller v1 - v4
-- Earliest supported OS: Windows XP (XP support may be dodgy in later releases)
-- Requirements: .Net Framework 4.5 (some versions can run on .Net Framework 3.5 with reduced functionality)
+---
 
-Make sure you have .Net Framework 4.5 installed with all available updates for your system (it is not installed on XP by default).
+## Building from Source (Windows 10/11 x64)
 
-To get this version compile the [legacy 4.x branch](https://github.com/Klocman/Bulk-Crap-Uninstaller/tree/legacy-4.x) or download the [latest available 4.x release](https://github.com/Klocman/Bulk-Crap-Uninstaller/releases/tag/v4.16).
+### Prerequisites
+- [Rust toolchain](https://rustup.rs/) (`x86_64-pc-windows-msvc`)
+- [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0)
+- [Inno Setup 6](https://jrsoftware.org/isinfo.php) *(optional, for building the Setup installer)*
 
-## How can I help?
-Please check the [contribution](CONTRIBUTING.md) notes!
+### Build Steps
 
-## Compiling
-Development is done on Visual Studio 2022. The solution should just load and build without doing anything extra, provided necessary VS features are installed.
-The installer is compiled with InnoSetup v6.4. To make a release you have to first run the `publish.bat` script.
+```powershell
+# 1. Run unit tests and build the native core DLL + CLI
+cargo test --workspace
+cargo build --workspace --release
 
-## Screenshots
-![preview](../gh-pages/assets/1.png)
-![preview](../gh-pages/assets/4.png)
+# 2. Publish the self-contained WinUI 3 desktop app
+dotnet publish ui\EasyUninstaller.WinUI\EasyUninstaller.WinUI.csproj `
+  -c Release -r win-x64 --self-contained true `
+  -p:Platform=x64 -p:SelfContained=true `
+  -p:WindowsPackageType=None -p:WindowsAppSDKSelfContained=true `
+  -o dist\EasyUninstaller-win-x64
+
+# 3. Copy native binaries alongside the published app
+Copy-Item target\release\eu_core.dll dist\EasyUninstaller-win-x64\ -Force
+Copy-Item target\release\easyuninstaller-cli.exe dist\EasyUninstaller-win-x64\ -Force
+
+# 4. (Optional) Compile the Setup installer
+& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\EasyUninstallerSetup.iss
+```
+
+---
+
+## License
+
+Licensed under the **Apache License 2.0** — see [Licence.txt](Licence.txt) and [NOTICE](NOTICE) for details.
