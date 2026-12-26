@@ -188,7 +188,6 @@ jobs:
         if: >-
           github.event_name != 'pull_request' &&
           (startsWith(github.ref, 'refs/tags/v') ||
-           github.ref == 'refs/heads/master' ||
            (github.event_name == 'workflow_dispatch' && inputs.create_release))
         shell: pwsh
         env:
