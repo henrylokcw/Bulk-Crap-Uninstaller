@@ -337,6 +337,11 @@ mod platform_impl {
 
     struct SendHandle(HANDLE);
     unsafe impl Send for SendHandle {}
+    impl SendHandle {
+        fn raw(&self) -> HANDLE {
+            self.0
+        }
+    }
 
     pub struct BrowserPopupGuard {
         job: HANDLE,
@@ -401,7 +406,7 @@ mod platform_impl {
                 let ctx_c = Arc::clone(&ctx);
                 let tracked_c = Arc::clone(&tracked_pids);
                 Some(std::thread::spawn(move || {
-                    let port = iocp_send.0;
+                    let port = iocp_send.raw();
                     let mut seen_job_pids = HashSet::<u32>::new();
                     while !stop_c.load(Ordering::Relaxed) {
                         let mut msg_id: u32 = 0;
