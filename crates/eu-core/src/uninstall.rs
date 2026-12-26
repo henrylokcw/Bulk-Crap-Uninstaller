@@ -1,4 +1,5 @@
-//! Uninstaller execution engine ported from BCUninstaller (BulkUninstallEntry / UninstallManager).
+//! Uninstaller execution engine with quiet mode, exit-code interpretation, stuck-process
+//! timeout, fallback retry, SimpleDelete support, and optional website popup blocking.
 
 use std::path::Path;
 #[cfg(windows)]
@@ -6,6 +7,7 @@ use std::process::Command;
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
+use crate::browser_guard::BrowserPopupGuard;
 use crate::classifier::parse_command_line;
 use crate::model::{
     AppEntry, UninstallRequest, UninstallResult, UninstallStatus, UninstallerType,
@@ -16,8 +18,9 @@ use crate::platform::{
 };
 use crate::safety::{is_known_folder, is_system_directory, points_to_self};
 
-/// Executes the uninstaller for a single application with BCUninstaller's quiet mode,
-/// exit-code interpretation, stuck-process timeout, fallback retry, and SimpleDelete support.
+/// Executes the uninstaller for a single application with quiet mode, exit-code
+/// interpretation, stuck-process timeout, fallback retry, SimpleDelete, and optional
+/// website popup blocking.
 pub fn run_uninstall(req: &UninstallRequest) -> UninstallResult {
     let start = Instant::now();
     let app = &req.app;
@@ -38,6 +41,7 @@ pub fn run_uninstall(req: &UninstallRequest) -> UninstallResult {
                 .to_string(),
             used_quiet: false,
             duration_ms: start.elapsed().as_millis() as u64,
+            blocked_popups: Vec::new(),
         };
     }
 
@@ -68,6 +72,7 @@ pub fn run_uninstall(req: &UninstallRequest) -> UninstallResult {
             message: "No valid uninstall command is available for this application.".to_string(),
             used_quiet: false,
             duration_ms: start.elapsed().as_millis() as u64,
+            blocked_popups: Vec::new(),
         };
     }
 
@@ -78,9 +83,15 @@ pub fn run_uninstall(req: &UninstallRequest) -> UninstallResult {
             status: UninstallStatus::Completed,
             exit_code: Some(0),
             command_executed: first_cmd,
-            message: "[Simulation] Uninstall command would be executed.".to_string(),
+            message: if req.block_browser_popups {
+                "[Simulation] Uninstall command would be executed (website popups blocked)."
+                    .to_string()
+            } else {
+                "[Simulation] Uninstall command would be executed.".to_string()
+            },
             used_quiet: want_quiet,
             duration_ms: start.elapsed().as_millis() as u64,
+            blocked_popups: Vec::new(),
         };
     }
 
@@ -90,7 +101,14 @@ pub fn run_uninstall(req: &UninstallRequest) -> UninstallResult {
         None
     };
 
-    let mut result = execute_command_for_app(app, &first_cmd, want_quiet, timeout, start);
+    let mut result = execute_command_for_app(
+        app,
+        &first_cmd,
+        want_quiet,
+        timeout,
+        req.block_browser_popups,
+        start,
+    );
 
     // Retry interactively if quiet uninstall failed and retry_failed_quiet is enabled
     if result.status == UninstallStatus::Failed
@@ -99,7 +117,20 @@ pub fn run_uninstall(req: &UninstallRequest) -> UninstallResult {
         && !app.uninstall_string.trim().is_empty()
         && app.uninstall_string != first_cmd
     {
-        let fallback = execute_command_for_app(app, &app.uninstall_string, false, None, start);
+        let prior_blocked = std::mem::take(&mut result.blocked_popups);
+        let mut fallback = execute_command_for_app(
+            app,
+            &app.uninstall_string,
+            false,
+            None,
+            req.block_browser_popups,
+            start,
+        );
+        for b in prior_blocked {
+            if !fallback.blocked_popups.contains(&b) {
+                fallback.blocked_popups.push(b);
+            }
+        }
         result = fallback;
     }
 
@@ -126,6 +157,7 @@ fn run_simple_delete(app: &AppEntry, simulate: bool, start: Instant) -> Uninstal
                 .to_string(),
             used_quiet: true,
             duration_ms: start.elapsed().as_millis() as u64,
+            blocked_popups: Vec::new(),
         };
     }
 
@@ -139,6 +171,7 @@ fn run_simple_delete(app: &AppEntry, simulate: bool, start: Instant) -> Uninstal
             message: format!("[Simulation] Would move '{loc}' to Recycle Bin."),
             used_quiet: true,
             duration_ms: start.elapsed().as_millis() as u64,
+            blocked_popups: Vec::new(),
         };
     }
 
@@ -153,6 +186,7 @@ fn run_simple_delete(app: &AppEntry, simulate: bool, start: Instant) -> Uninstal
             message: "Directory was already removed.".to_string(),
             used_quiet: true,
             duration_ms: start.elapsed().as_millis() as u64,
+            blocked_popups: Vec::new(),
         };
     }
 
@@ -166,6 +200,7 @@ fn run_simple_delete(app: &AppEntry, simulate: bool, start: Instant) -> Uninstal
             message: format!("Moved '{loc}' to Recycle Bin."),
             used_quiet: true,
             duration_ms: start.elapsed().as_millis() as u64,
+            blocked_popups: Vec::new(),
         },
         Err(err) => UninstallResult {
             app_id: app.id.clone(),
@@ -176,6 +211,7 @@ fn run_simple_delete(app: &AppEntry, simulate: bool, start: Instant) -> Uninstal
             message: err,
             used_quiet: true,
             duration_ms: start.elapsed().as_millis() as u64,
+            blocked_popups: Vec::new(),
         },
     }
 }
@@ -185,6 +221,7 @@ fn execute_command_for_app(
     cmd_line: &str,
     used_quiet: bool,
     timeout: Option<Duration>,
+    block_browser_popups: bool,
     start: Instant,
 ) -> UninstallResult {
     // Handle steam:// protocol URI
@@ -204,6 +241,7 @@ fn execute_command_for_app(
                     message: "Launched Steam uninstall dialog.".to_string(),
                     used_quiet: false,
                     duration_ms: start.elapsed().as_millis() as u64,
+                    blocked_popups: Vec::new(),
                 },
                 Ok(s) => UninstallResult {
                     app_id: app.id.clone(),
@@ -214,6 +252,7 @@ fn execute_command_for_app(
                     message: "Steam uninstall launcher returned an error.".to_string(),
                     used_quiet: false,
                     duration_ms: start.elapsed().as_millis() as u64,
+                    blocked_popups: Vec::new(),
                 },
                 Err(e) => UninstallResult {
                     app_id: app.id.clone(),
@@ -224,6 +263,7 @@ fn execute_command_for_app(
                     message: format!("Failed to launch Steam: {e}"),
                     used_quiet: false,
                     duration_ms: start.elapsed().as_millis() as u64,
+                    blocked_popups: Vec::new(),
                 },
             };
         }
@@ -238,14 +278,29 @@ fn execute_command_for_app(
                 message: "Uninstall execution is only supported on Windows.".to_string(),
                 used_quiet: false,
                 duration_ms: start.elapsed().as_millis() as u64,
+                blocked_popups: Vec::new(),
             };
         }
     }
+
+    // Start the browser popup guard BEFORE spawning so the baseline PID snapshot
+    // excludes any browser processes launched by the uninstaller.
+    let guard = if block_browser_popups {
+        Some(BrowserPopupGuard::start(
+            &app.install_location,
+            &app.uninstaller_location,
+        ))
+    } else {
+        None
+    };
 
     let spawn_result = spawn_windows_command(cmd_line);
     let mut child = match spawn_result {
         Ok(c) => c,
         Err(err) => {
+            if let Some(g) = guard {
+                let _ = g.finish(Duration::ZERO);
+            }
             return UninstallResult {
                 app_id: app.id.clone(),
                 app_name: app.display_name.clone(),
@@ -255,9 +310,14 @@ fn execute_command_for_app(
                 message: err,
                 used_quiet,
                 duration_ms: start.elapsed().as_millis() as u64,
+                blocked_popups: Vec::new(),
             };
         }
     };
+
+    if let Some(ref g) = guard {
+        g.attach_child(&child);
+    }
 
     let wait_start = Instant::now();
     let exit_status = loop {
@@ -268,6 +328,9 @@ fn execute_command_for_app(
                     if wait_start.elapsed() >= limit {
                         let _ = child.kill();
                         let _ = child.wait();
+                        let blocked_popups = guard
+                            .map(|g| g.finish(Duration::from_millis(200)))
+                            .unwrap_or_default();
                         return UninstallResult {
                             app_id: app.id.clone(),
                             app_name: app.display_name.clone(),
@@ -280,6 +343,7 @@ fn execute_command_for_app(
                             ),
                             used_quiet,
                             duration_ms: start.elapsed().as_millis() as u64,
+                            blocked_popups,
                         };
                     }
                 }
@@ -289,10 +353,22 @@ fn execute_command_for_app(
         }
     };
 
+    // Keep guarding briefly after exit so Inno/NSIS/MSI post-exit survey websites get caught too.
+    let blocked_popups = guard
+        .map(|g| g.finish(Duration::from_millis(1200)))
+        .unwrap_or_default();
+
     match exit_status {
         Ok(status) => {
             let code = status.code().unwrap_or(0);
-            let (st, msg) = interpret_exit_code(app.uninstaller_kind, code);
+            let (st, mut msg) = interpret_exit_code(app.uninstaller_kind, code);
+            if !blocked_popups.is_empty() {
+                let n = blocked_popups.len();
+                msg.push_str(&format!(
+                    " Blocked {n} website popup{}.",
+                    if n == 1 { "" } else { "s" }
+                ));
+            }
             UninstallResult {
                 app_id: app.id.clone(),
                 app_name: app.display_name.clone(),
@@ -302,6 +378,7 @@ fn execute_command_for_app(
                 message: msg,
                 used_quiet,
                 duration_ms: start.elapsed().as_millis() as u64,
+                blocked_popups,
             }
         }
         Err(err) => UninstallResult {
@@ -313,6 +390,7 @@ fn execute_command_for_app(
             message: format!("Error waiting for uninstaller process: {err}"),
             used_quiet,
             duration_ms: start.elapsed().as_millis() as u64,
+            blocked_popups,
         },
     }
 }
@@ -345,7 +423,7 @@ fn spawn_windows_command(cmd_line: &str) -> Result<std::process::Child, String> 
     }
 }
 
-/// Interprets Windows/MSI/NSIS uninstaller exit codes faithfully matching BCUninstaller.
+/// Interprets Windows/MSI/NSIS uninstaller exit codes.
 pub fn interpret_exit_code(kind: UninstallerType, code: i32) -> (UninstallStatus, String) {
     match code {
         0 => (UninstallStatus::Completed, "Uninstalled successfully.".to_string()),
@@ -459,10 +537,12 @@ mod tests {
             retry_failed_quiet: true,
             auto_kill_stuck_quiet: true,
             stuck_timeout_seconds: 60,
+            block_browser_popups: true,
             simulate: true,
         });
         assert_eq!(res.status, UninstallStatus::Completed);
         assert!(res.used_quiet);
         assert!(res.message.contains("Simulation"));
+        assert!(res.blocked_popups.is_empty());
     }
 }

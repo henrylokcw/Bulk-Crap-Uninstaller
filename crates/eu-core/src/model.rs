@@ -338,6 +338,7 @@ pub struct AppSettings {
     pub stuck_timeout_seconds: u32,
     pub create_restore_point: bool,
     pub auto_scan_leftovers: bool,
+    pub block_browser_popups: bool,
     pub simulate_only: bool,
     pub delete_to_recycle_bin: bool,
     pub backup_registry_before_delete: bool,
@@ -367,6 +368,7 @@ impl Default for AppSettings {
             stuck_timeout_seconds: 120,
             create_restore_point: false,
             auto_scan_leftovers: true,
+            block_browser_popups: true,
             simulate_only: false,
             delete_to_recycle_bin: true,
             backup_registry_before_delete: true,
@@ -396,6 +398,8 @@ pub struct UninstallRequest {
     pub retry_failed_quiet: bool,
     pub auto_kill_stuck_quiet: bool,
     pub stuck_timeout_seconds: u32,
+    #[serde(default = "default_true")]
+    pub block_browser_popups: bool,
     pub simulate: bool,
 }
 
@@ -409,6 +413,8 @@ pub struct UninstallResult {
     pub message: String,
     pub used_quiet: bool,
     pub duration_ms: u64,
+    #[serde(default)]
+    pub blocked_popups: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -211,13 +211,13 @@ jobs:
             "- **Portable ZIP**: ``EasyUninstaller-v$ver-win-x64-portable.zip`` — extract the entire ZIP to a folder before running ``EasyUninstaller.exe``."
             "- **Standalone CLI**: ``easyuninstaller-cli-v$ver-win-x64.exe`` — command-line tool for scripting and automation."
             ""
-            "### What's New in $tag"
-            "- Rebranded to **EasyUninstaller** with a clean Windows 11 Fluent icon and streamlined title bar."
+            "### Highlights"
+            "- **Uninstaller Website Popup Blocker**: Opt in right inside the **Confirm Uninstall** dialog (or Settings) to block uninstallers from opening *'Why did you uninstall?'* survey and goodbye websites — without modifying your default browser or closing your open tabs."
             "- **No repeated UAC prompts**: Setup can grant administrator launch permissions once during installation."
             "- **Responsive narrow-window layout**: Application Details automatically stacks cleanly below the list when the window is narrow."
             "- **Dynamic Leftovers tab**: Appears automatically after uninstalling apps (or when scanning for Program Files orphans) so the sidebar stays clean."
             "- **Task Manager Startup parity**: Shows all Registry, Startup folder, and Microsoft Store / Packaged startup apps with live Enable/Disable toggles synced with Task Manager."
-            "- **In-app Updates & File Lock Detection**: Check for updates in Settings, inspect processes locking stubborn leftover files, and seamlessly upgrade from v0.3.0."
+            "- **In-app Updates & File Lock Detection**: Check for updates in Settings and inspect processes locking stubborn leftover files."
           ) | Set-Content $notesFile -Encoding UTF8
 
           $exists = $false

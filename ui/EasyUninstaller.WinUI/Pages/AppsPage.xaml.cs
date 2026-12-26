@@ -334,6 +334,7 @@ public sealed partial class AppsPage : Page
         var retryCheck = new CheckBox { Content = "Retry interactively if quiet uninstaller fails", IsChecked = settings.RetryFailedQuiet };
         var restoreCheck = new CheckBox { Content = "Create Windows System Restore Point before starting", IsChecked = settings.CreateRestorePoint };
         var leftoverCheck = new CheckBox { Content = "Scan and clean leftovers after uninstallation", IsChecked = settings.AutoScanLeftovers };
+        var blockWebsitesCheck = new CheckBox { Content = "Block uninstaller website popups (e.g. \"Why did you uninstall?\" pages)", IsChecked = settings.BlockBrowserPopups };
         var simCheck = new CheckBox { Content = "Simulate only (dry run — make no changes)", IsChecked = settings.SimulateOnly };
 
         var appListPreview = string.Join(Environment.NewLine, targets.Take(8).Select(a => $"• {a.DisplayName} ({a.KindLabel})"));
@@ -346,6 +347,7 @@ public sealed partial class AppsPage : Page
         panel.Children.Add(retryCheck);
         panel.Children.Add(restoreCheck);
         panel.Children.Add(leftoverCheck);
+        panel.Children.Add(blockWebsitesCheck);
         panel.Children.Add(simCheck);
 
         var confirm = new ContentDialog
@@ -373,6 +375,7 @@ public sealed partial class AppsPage : Page
         bool retryQuiet = retryCheck.IsChecked == true;
         bool createRestore = restoreCheck.IsChecked == true;
         bool autoScanLeftovers = leftoverCheck.IsChecked == true;
+        bool blockWebsites = blockWebsitesCheck.IsChecked == true;
         bool simulate = simCheck.IsChecked == true;
 
         var results = new List<UninstallResult>();
@@ -405,6 +408,7 @@ public sealed partial class AppsPage : Page
                     RetryFailedQuiet = retryQuiet,
                     AutoKillStuckQuiet = settings.AutoKillStuckQuiet,
                     StuckTimeoutSeconds = settings.StuckTimeoutSeconds,
+                    BlockBrowserPopups = blockWebsites,
                     Simulate = simulate
                 };
 
@@ -416,6 +420,7 @@ public sealed partial class AppsPage : Page
             int okCount = results.Count(r => r.Status is UninstallStatus.Completed or UninstallStatus.RebootRequired);
             int skipCount = results.Count(r => r.Status == UninstallStatus.Skipped);
             int failCount = results.Count(r => r.Status == UninstallStatus.Failed);
+            int blockedCount = results.Sum(r => r.BlockedPopups.Count);
 
             if (!simulate)
             {
@@ -428,7 +433,10 @@ public sealed partial class AppsPage : Page
             if (autoScanLeftovers)
             {
                 UninstallProgressText.Text = "Scanning for leftover files, registry keys, and shortcuts...";
-                await ScanLeftoversForTargetsAsync(targets, $"Leftovers after uninstalling {targets.Count} app(s)");
+                var contextLabel = blockedCount > 0
+                    ? $"Leftovers after uninstalling {targets.Count} app(s) • Blocked {blockedCount} website popup{(blockedCount == 1 ? "" : "s")}"
+                    : $"Leftovers after uninstalling {targets.Count} app(s)";
+                await ScanLeftoversForTargetsAsync(targets, contextLabel);
             }
             else
             {
@@ -437,9 +445,12 @@ public sealed partial class AppsPage : Page
                 {
                     summary.AppendLine($"• {r.AppName}: {r.Status} — {r.Message}");
                 }
+                var blockedSuffix = blockedCount > 0
+                    ? $", {blockedCount} website popup{(blockedCount == 1 ? "" : "s")} blocked"
+                    : string.Empty;
                 ShowBanner(
                     failCount > 0 ? InfoBarSeverity.Warning : InfoBarSeverity.Success,
-                    $"Uninstall Finished ({okCount} completed, {skipCount} skipped, {failCount} failed)",
+                    $"Uninstall Finished ({okCount} completed, {skipCount} skipped, {failCount} failed{blockedSuffix})",
                     summary.ToString().Trim());
             }
         }

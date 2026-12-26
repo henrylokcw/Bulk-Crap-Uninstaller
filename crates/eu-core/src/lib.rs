@@ -1,9 +1,11 @@
-//! `bcu-core`: Pure-Rust engine for Bulk Crap Uninstaller (WinUI 3 + Rust fork).
+//! `eu-core`: Core uninstaller engine for EasyUninstaller.
 //!
 //! Provides multi-source Windows application discovery, quiet/interactive bulk uninstall
-//! orchestration, Sift4 confidence-scored leftover detection, safe Recycle Bin & registry
-//! backup deletion, startup management, and persistent settings.
+//! orchestration, uninstaller website popup blocking, Sift4 confidence-scored leftover
+//! detection, safe Recycle Bin & registry backup deletion, startup management, and
+//! persistent settings.
 
+pub mod browser_guard;
 pub mod classifier;
 pub mod confidence;
 pub mod discovery;

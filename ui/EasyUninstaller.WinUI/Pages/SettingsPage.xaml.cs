@@ -47,6 +47,7 @@ public sealed partial class SettingsPage : Page
         StuckTimeoutBox.Value = s.StuckTimeoutSeconds;
         RestorePointToggle.IsOn = s.CreateRestorePoint;
         AutoScanLeftoversToggle.IsOn = s.AutoScanLeftovers;
+        BlockPopupsToggle.IsOn = s.BlockBrowserPopups;
         SimulateOnlyToggle.IsOn = s.SimulateOnly;
 
         RecycleBinToggle.IsOn = s.DeleteToRecycleBin;
@@ -102,6 +103,7 @@ public sealed partial class SettingsPage : Page
         s.AutoKillStuckQuiet = AutoKillStuckToggle.IsOn;
         s.CreateRestorePoint = RestorePointToggle.IsOn;
         s.AutoScanLeftovers = AutoScanLeftoversToggle.IsOn;
+        s.BlockBrowserPopups = BlockPopupsToggle.IsOn;
         s.SimulateOnly = SimulateOnlyToggle.IsOn;
 
         s.DeleteToRecycleBin = RecycleBinToggle.IsOn;

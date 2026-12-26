@@ -162,6 +162,9 @@ public sealed class AppSettings
     [JsonPropertyName("auto_scan_leftovers")]
     public bool AutoScanLeftovers { get; set; } = true;
 
+    [JsonPropertyName("block_browser_popups")]
+    public bool BlockBrowserPopups { get; set; } = true;
+
     [JsonPropertyName("simulate_only")]
     public bool SimulateOnly { get; set; } = false;
 
@@ -414,6 +417,7 @@ public sealed class UninstallRequest
     [JsonPropertyName("retry_failed_quiet")] public bool RetryFailedQuiet { get; set; } = true;
     [JsonPropertyName("auto_kill_stuck_quiet")] public bool AutoKillStuckQuiet { get; set; } = true;
     [JsonPropertyName("stuck_timeout_seconds")] public uint StuckTimeoutSeconds { get; set; } = 120;
+    [JsonPropertyName("block_browser_popups")] public bool BlockBrowserPopups { get; set; } = true;
     [JsonPropertyName("simulate")] public bool Simulate { get; set; } = false;
 }
 
@@ -427,6 +431,7 @@ public sealed class UninstallResult
     [JsonPropertyName("message")] public string Message { get; set; } = string.Empty;
     [JsonPropertyName("used_quiet")] public bool UsedQuiet { get; set; }
     [JsonPropertyName("duration_ms")] public ulong DurationMs { get; set; }
+    [JsonPropertyName("blocked_popups")] public List<string> BlockedPopups { get; set; } = new();
 }
 
 public sealed class ScanLeftoversRequest

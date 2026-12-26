@@ -41,6 +41,8 @@ Get the latest self-contained Windows x64 build from [**GitHub Releases**](https
   Lists installed software across Windows Registry (64-bit & 32-bit), Microsoft Store / MSIX packages, Steam libraries, Scoop, Chocolatey, Windows Optional Features, Windows Updates, and portable or orphaned `Program Files` folders.
 - **Bulk & Quiet Uninstallation**
   Select multiple apps and uninstall them in one batch. Automatically detects MSI, Inno Setup, NSIS, InstallShield, SdbInst, Store, Steam, Scoop, Chocolatey, and PowerShell uninstallers, running silent uninstalls where supported with automatic interactive fallback and optional Windows System Restore points.
+- **Uninstaller Website Popup Blocker**
+  Stop uninstallers from opening annoying *"Why did you uninstall?"* survey or goodbye websites in your browser. Toggleable right inside the **Confirm Uninstall** dialog and configurable in Settings, without touching your default browser settings or already-open tabs.
 - **On-Demand Leftover & Orphan Cleanup**
   After uninstalling apps (or scanning for orphaned `Program Files` folders), the **Leftovers** tab appears automatically to help you review and clean remaining files, `AppData`/`ProgramData` folders, registry keys, broken shortcuts, and startup entries. Items are scored by safety confidence, sent to the Recycle Bin by default, and backed up as `.reg` files before registry removal.
 - **Locked File Process Inspector**

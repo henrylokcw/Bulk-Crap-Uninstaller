@@ -101,6 +101,7 @@ fn main() {
                     retry_failed_quiet: settings.retry_failed_quiet,
                     auto_kill_stuck_quiet: settings.auto_kill_stuck_quiet,
                     stuck_timeout_seconds: settings.stuck_timeout_seconds,
+                    block_browser_popups: settings.block_browser_popups,
                     simulate,
                 });
                 println!(

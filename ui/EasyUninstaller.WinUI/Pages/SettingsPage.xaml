@@ -103,6 +103,7 @@
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
 
                         <ToggleSwitch x:Name="PreferQuietToggle" Grid.Row="0" Grid.Column="0" Header="Prefer Quiet (Silent) Uninstallation" Toggled="SettingChanged" />
@@ -111,9 +112,9 @@
                         <NumberBox x:Name="StuckTimeoutBox" Grid.Row="1" Grid.Column="1" Header="Quiet Uninstaller Timeout (seconds)" Minimum="15" Maximum="3600" SpinButtonPlacementMode="Compact" ValueChanged="StuckTimeoutBox_ValueChanged" />
                         <ToggleSwitch x:Name="RestorePointToggle" Grid.Row="2" Grid.Column="0" Header="Create System Restore Point Before Uninstall" Toggled="SettingChanged" />
                         <ToggleSwitch x:Name="AutoScanLeftoversToggle" Grid.Row="2" Grid.Column="1" Header="Show Leftover Cleanup After Uninstalling" Toggled="SettingChanged" />
+                        <ToggleSwitch x:Name="BlockPopupsToggle" Grid.Row="3" Grid.Column="0" Header="Block Uninstaller Website Popups (Survey Pages)" Toggled="SettingChanged" />
+                        <ToggleSwitch x:Name="SimulateOnlyToggle" Grid.Row="3" Grid.Column="1" Header="Simulation / Dry-Run Mode (Make No Changes)" Toggled="SettingChanged" />
                     </Grid>
-
-                    <ToggleSwitch x:Name="SimulateOnlyToggle" Header="Simulation / Dry-Run Mode (preview actions without uninstalling or deleting)" Toggled="SettingChanged" />
                 </StackPanel>
             </Border>
 
